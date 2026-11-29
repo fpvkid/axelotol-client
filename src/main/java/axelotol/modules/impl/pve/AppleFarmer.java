@@ -764,12 +764,12 @@ public class AppleFarmer extends ModuleStructure {
         for (int dx = -scan; dx <= scan; dx++) {
             for (int dy = -2; dy <= 2; dy++) {
                 for (int dz = -scan; dz <= scan; dz++) {
-                    BlockPos pos = origin.add(dx, dy, dz);
-                    if (!canPlantAt(pos)) continue;
-                    double d = origin.getSquaredDistance(pos);
-                    if (d > 1.5 && d < bestDist) {
+                    BlockPos saplingPos = origin.add(dx, dy, dz);
+                    if (!canPlantAt(saplingPos)) continue;
+                    double d = origin.getSquaredDistance(saplingPos);
+                    if (d < bestDist) {
                         bestDist = d;
-                        best = pos;
+                        best = saplingPos.down();
                     }
                 }
             }
