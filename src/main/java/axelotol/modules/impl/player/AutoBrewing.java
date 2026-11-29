@@ -62,7 +62,7 @@ import java.util.Set;
 
 @Getter
 @FieldDefaults(level = AccessLevel.PRIVATE)
-@FunctionRegister(name = "AutoBrewing", category = ModuleCategory.PLAYER, description = "Автоматическая варка зелий по привязанным точкам")
+@FunctionRegister(name = "AutoBrewing", category = ModuleCategory.PVE, description = "Автоматическая варка зелий по привязанным точкам")
 public class AutoBrewing extends ModuleStructure {
 
     private static final int MAX_ACCESS_ATTEMPTS = 8;

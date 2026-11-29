@@ -143,9 +143,10 @@ public class ModuleRepository {
             AspectRatio.class,
             Baritone.class,
             AppleFarmer.class,
-            AutoPotionBrewer.class,
             AutoMiner.class,
-            AutoFish.class
+            AutoFish.class,
+            AutoWarden.class,
+            WardenESP.class
     );
 
     static final List<Class<? extends ModuleStructure>> HIDDEN_MODULES = List.of();
