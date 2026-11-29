@@ -202,9 +202,9 @@ public class MultiSelectComponent extends AbstractSettingComponent {
             optionY += optionH;
         }
         if (visibleOptions.isEmpty() && multiSelectSetting.isSearchable() && !searchField.isEmpty()) {
-            float textX = menuX + layout().scaled(7f);
-            Ui.textClipRow(LangDict.tr("Ничего не найдено"), textX, listTop, optionH,
-                    menuX + menuW - layout().scaled(7f) - textX, nameSize(), UiTheme.textFaint(alpha()));
+            float emptyTextX = menuX + layout().scaled(7f);
+            Ui.textClipRow(LangDict.tr("Ничего не найдено"), emptyTextX, listTop, optionH,
+                    menuX + menuW - layout().scaled(7f) - emptyTextX, nameSize(), UiTheme.textFaint(alpha()));
         }
         if (optionsHeight() > listVisH) {
             Ui.scrollbar(menuX + menuW - layout().scaled(2.5f), listTop,
