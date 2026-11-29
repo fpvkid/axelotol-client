@@ -33,6 +33,7 @@ import net.minecraft.item.HoeItem;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
+import net.minecraft.registry.tag.BlockTags;
 import net.minecraft.screen.GenericContainerScreenHandler;
 import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.util.Hand;
@@ -61,7 +62,7 @@ public class AppleFarmer extends ModuleStructure {
     private static final long TREE_SCAN_INTERVAL_MS = 500L;
     private static final int TREE_SCAN_BLOCK_BUDGET = 1200;
     private static final int TREE_SCAN_RAYCAST_BUDGET = 12;
-    private static final int TREE_SCAN_VERTICAL_RANGE = 14;
+    private static final int TREE_SCAN_VERTICAL_RANGE = 24;
 
     public final SelectSetting bypass = new SelectSetting("Обход", "Античит-профиль сервера")
             .value(PveBypass.Profile.labels())
@@ -129,7 +130,6 @@ public class AppleFarmer extends ModuleStructure {
     private double bestAnyTreeDistance;
     private double lastDropDistanceSq = Double.MAX_VALUE;
     private int treeScanRadius;
-    private int treeScanMaxY;
     private int treeScanCursor;
     private int treeScanCandidateCursor;
     private boolean treeScanInProgress;
@@ -818,7 +818,6 @@ public class AppleFarmer extends ModuleStructure {
             treeScanCenter = center.toImmutable();
             treeScanCamera = MathAngle.cameraAngle();
             treeScanRadius = rad;
-            treeScanMaxY = mc.player.getBlockY() + TREE_SCAN_VERTICAL_RANGE - 4;
             treeScanCursor = 0;
             treeScanCandidateCursor = 0;
             treeScanVisibleCandidates.clear();
@@ -839,7 +838,7 @@ public class AppleFarmer extends ModuleStructure {
             int dy = index / width % TREE_SCAN_VERTICAL_RANGE - 3;
             int dz = index % width - treeScanRadius;
             BlockPos pos = treeScanCenter.add(dx, dy, dz);
-            if (pos.getY() > treeScanMaxY || ignoredUntil.containsKey(pos)) continue;
+            if (ignoredUntil.containsKey(pos)) continue;
 
             Block block = mc.world.getBlockState(pos).getBlock();
             if (!isCurrentScanTarget(block)) continue;
@@ -962,11 +961,11 @@ public class AppleFarmer extends ModuleStructure {
     }
 
     private boolean isLeaves(Block b) {
-        return b == Blocks.OAK_LEAVES || b == Blocks.DARK_OAK_LEAVES || b == Blocks.PALE_OAK_LEAVES;
+        return b.getDefaultState().isIn(BlockTags.LEAVES);
     }
 
     private boolean isLog(Block b) {
-        return b == Blocks.OAK_LOG || b == Blocks.DARK_OAK_LOG || b == Blocks.PALE_OAK_LOG;
+        return b.getDefaultState().isIn(BlockTags.LOGS);
     }
 
     private boolean isSapling(Block b) {
