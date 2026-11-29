@@ -61,7 +61,6 @@ public class AppleFarmer extends ModuleStructure {
     }
 
     private static final long TREE_SCAN_INTERVAL_MS = 150L;
-    private static final long TARGET_STUCK_TIMEOUT_MS = 900L;
     private static final int TREE_SCAN_BLOCK_BUDGET = 2400;
     private static final int TREE_SCAN_RAYCAST_BUDGET = 24;
     private static final int TREE_SCAN_VERTICAL_RANGE = 24;
@@ -105,7 +104,6 @@ public class AppleFarmer extends ModuleStructure {
     private final BotMovementController movement = new BotMovementController();
     private final StopWatch actionTimer = new StopWatch();
     private final StopWatch repathTimer = new StopWatch();
-    private final StopWatch targetStuckTimer = new StopWatch();
     private final StopWatch treeScanTimer = new StopWatch();
     private final StopWatch dirtPlacementTimer = new StopWatch();
     private final StopWatch saplingSearchTimer = new StopWatch();
@@ -168,7 +166,6 @@ public class AppleFarmer extends ModuleStructure {
         ignoredDrops.clear();
         checkedChests.clear();
         lastDropDistanceSq = Double.MAX_VALUE;
-        targetStuckTimer.reset();
         resetTreeScan();
         treeScanPhase = TreeScanPhase.LEAVES;
         treeScanTimer.setMs(TREE_SCAN_INTERVAL_MS);
@@ -437,12 +434,6 @@ public class AppleFarmer extends ModuleStructure {
             movement.halt();
             treeScanTimer.setMs(TREE_SCAN_INTERVAL_MS);
         }
-        if (breakTarget != null && targetStuckTimer.finished(TARGET_STUCK_TIMEOUT_MS)) {
-            ignoredUntil.put(breakTarget, now + 1_200L);
-            breakTarget = null;
-            movement.halt();
-            treeScanTimer.setMs(TREE_SCAN_INTERVAL_MS);
-        }
         if (breakTarget == null && (treeScanInProgress || treeScanTimer.finished(TREE_SCAN_INTERVAL_MS))) {
             if (!treeScanInProgress) {
                 treeScanTimer.reset();
@@ -462,7 +453,6 @@ public class AppleFarmer extends ModuleStructure {
                 }
             }
             if (breakTarget != null) {
-                targetStuckTimer.reset();
                 movement.halt();
             }
         }
@@ -477,7 +467,6 @@ public class AppleFarmer extends ModuleStructure {
                 BlockPos blocker = findBlockingTreeBlock(breakTarget);
                 if (blocker != null) {
                     breakTarget = blocker;
-                    targetStuckTimer.reset();
                     visibleSpot = BlockInteractionHelper.findVisibleSpot(breakTarget);
                 }
             }
@@ -498,7 +487,6 @@ public class AppleFarmer extends ModuleStructure {
                         if (!ignoredUntil.containsKey(hitPos)
                                 && isCurrentScanTarget(mc.world.getBlockState(hitPos).getBlock())) {
                             breakTarget = hitPos;
-                            targetStuckTimer.reset();
                             lookHit = anyHit;
                         }
                     }
@@ -507,7 +495,6 @@ public class AppleFarmer extends ModuleStructure {
                     releaseAttack();
                     return;
                 }
-                targetStuckTimer.reset();
                 mc.options.attackKey.setPressed(true);
                 holdingAttack = true;
                 mc.interactionManager.updateBlockBreakingProgress(breakTarget, lookHit.getSide());
@@ -521,9 +508,7 @@ public class AppleFarmer extends ModuleStructure {
                     movement.navigateTo(stands.isEmpty() ? breakTarget : stands.get(0));
                 }
                 MoveResult moveResult = movement.tick(profile.reach - 0.6);
-                if (moveResult == MoveResult.MOVING) {
-                    targetStuckTimer.reset();
-                } else if (moveResult == MoveResult.STUCK || moveResult == MoveResult.UNREACHABLE) {
+                if (moveResult == MoveResult.STUCK || moveResult == MoveResult.UNREACHABLE) {
                     ignoredUntil.put(breakTarget, now + 2_000L);
                     breakTarget = null;
                     movement.halt();
