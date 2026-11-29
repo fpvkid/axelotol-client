@@ -20,6 +20,7 @@ import axelotol.util.Instance;
 import axelotol.util.autobrew.AStarPathfinder;
 import axelotol.util.autobrew.BlockInteractionHelper;
 import axelotol.util.autobrew.BotMovementController;
+import axelotol.util.autobrew.BotMovementController.MoveResult;
 import axelotol.util.inventory.InventoryUtils;
 import axelotol.util.render.Render3D;
 import axelotol.util.timer.StopWatch;
@@ -341,7 +342,7 @@ public class AppleFarmer extends ModuleStructure {
             breakTarget = null;
             movement.halt();
         }
-        if (breakTarget != null && targetStuckTimer.finished(900L)) {
+        if (breakTarget != null && targetStuckTimer.finished(2500L)) {
             ignoredUntil.put(breakTarget, now + 8_000L);
             breakTarget = null;
             movement.halt();
@@ -381,15 +382,17 @@ public class AppleFarmer extends ModuleStructure {
                         BlockPos hitPos = anyHit.getBlockPos();
                         if (!ignoredUntil.containsKey(hitPos) && isTreeBlock(mc.world.getBlockState(hitPos).getBlock())) {
                             breakTarget = hitPos;
+                            targetStuckTimer.reset();
                             lookHit = anyHit;
                         }
                     }
                 }
                 if (lookHit == null) {
                     releaseAttack();
-                    if (targetStuckTimer.finished(550L)) {
+                    if (targetStuckTimer.finished(1800L)) {
                         ignoredUntil.put(breakTarget, now + 6_000L);
                         breakTarget = null;
+                        movement.halt();
                     }
                     return;
                 }
@@ -401,20 +404,19 @@ public class AppleFarmer extends ModuleStructure {
             } else {
                 releaseAttack();
                 mc.interactionManager.cancelBlockBreaking();
-                double dx = (breakTarget.getX() + 0.5) - mc.player.getX();
-                double dz = (breakTarget.getZ() + 0.5) - mc.player.getZ();
-                // Если уже стоим под блоком, но он слишком высоко по Y -> сразу пропускаем без ожидания!
-                if ((dx * dx + dz * dz) <= 2.25 && breakTarget.getY() > mc.player.getBlockY() + 3) {
-                    ignoredUntil.put(breakTarget, now + 15_000L);
-                    breakTarget = null;
-                    return;
-                }
                 if (!movement.isActive() || repathTimer.finished(850L)) {
                     repathTimer.reset();
                     List<BlockPos> stands = AStarPathfinder.resolveStandPositions(breakTarget);
                     movement.navigateTo(stands.isEmpty() ? breakTarget : stands.get(0));
                 }
-                movement.tick(profile.reach - 0.6);
+                MoveResult moveResult = movement.tick(profile.reach - 0.6);
+                if (moveResult == MoveResult.MOVING || moveResult == MoveResult.ARRIVED) {
+                    targetStuckTimer.reset();
+                } else if (moveResult == MoveResult.STUCK || moveResult == MoveResult.UNREACHABLE) {
+                    ignoredUntil.put(breakTarget, now + 2_000L);
+                    breakTarget = null;
+                    movement.halt();
+                }
             }
             return;
         }
@@ -705,7 +707,7 @@ public class AppleFarmer extends ModuleStructure {
 
     private BlockPos findNextTreeBlockByAngle(int rad, PveBypass.Profile profile) {
         BlockPos center = farmSpot != null ? farmSpot : mc.player.getBlockPos();
-        int maxReachY = mc.player.getBlockY() + 4;
+        int maxReachY = mc.player.getBlockY() + 5;
         Angle cam = MathAngle.cameraAngle();
 
         BlockPos bestVisibleLeaves = null;
