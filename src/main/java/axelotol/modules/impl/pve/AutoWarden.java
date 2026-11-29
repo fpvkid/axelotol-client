@@ -192,7 +192,7 @@ public class AutoWarden extends ModuleStructure {
             PveBypass.Profile profile = PveBypass.Profile.byName(bypass.getSelected());
             Vec3d spot = BlockInteractionHelper.findVisibleSpot(walkTarget);
             if (spot == null || mc.player.getEyePos().squaredDistanceTo(spot) > profile.reach * profile.reach) {
-                PveBypass.applyMovementOrWalk(movement, walkTarget, event);
+                PveBypass.applyMovementOrWalk(movement, walkTarget, profile, event);
             }
         }
 
@@ -354,7 +354,7 @@ public class AutoWarden extends ModuleStructure {
         if (spot != null && mc.player.getEyePos().squaredDistanceTo(spot) <= profile.reach * profile.reach) {
             movement.halt();
             Angle needed = MathAngle.calculateAngle(spot);
-            if (profile.smoothRotate && !CombatLock.isServerRotationSettled(needed, 8.0F) && ++aimTicks < 4) {
+            if (profile.smoothRotate && !CombatLock.isServerRotationSettled(needed, profile.settleDeg) && ++aimTicks < 4) {
                 return;
             }
             if (actionTimer.finished(nextDelayMs)) {

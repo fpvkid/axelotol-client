@@ -123,14 +123,14 @@ public class AppleFarmer extends ModuleStructure {
         if (mc.player == null) return;
         PveBypass.Profile profile = PveBypass.Profile.byName(bypass.getSelected());
         if (dropTarget != null && dropTarget.isAlive()) {
-            PveBypass.applyMovementOrWalk(movement, dropTarget.getBlockPos(), event);
+            PveBypass.applyMovementOrWalk(movement, dropTarget.getBlockPos(), profile, event);
             return;
         }
         BlockPos target = breakTarget != null ? breakTarget : placeTarget;
         if (target != null) {
             Vec3d spot = BlockInteractionHelper.findVisibleSpot(target);
             if (spot == null || mc.player.getEyePos().squaredDistanceTo(spot) > profile.reach * profile.reach) {
-                PveBypass.applyMovementOrWalk(movement, target, event);
+                PveBypass.applyMovementOrWalk(movement, target, profile, event);
             }
         }
     }
@@ -322,7 +322,7 @@ public class AppleFarmer extends ModuleStructure {
     private boolean isAimReady(Vec3d targetVec, PveBypass.Profile profile) {
         if (!profile.smoothRotate) return true;
         Angle needed = MathAngle.calculateAngle(targetVec);
-        if (CombatLock.isServerRotationSettled(needed, 6.5F)) {
+        if (CombatLock.isServerRotationSettled(needed, profile.settleDeg)) {
             return true;
         }
         return ++aimWarmupTicks >= 6;

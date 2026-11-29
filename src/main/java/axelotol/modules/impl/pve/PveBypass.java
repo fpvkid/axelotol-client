@@ -1,11 +1,11 @@
 package axelotol.modules.impl.pve;
 
+import axelotol.events.impl.InputEvent;
 import axelotol.modules.impl.combat.kkkshkea.Angle;
 import axelotol.modules.impl.combat.kkkshkea.AngleConfig;
 import axelotol.modules.impl.combat.kkkshkea.AngleConnection;
 import axelotol.modules.impl.combat.kkkshkea.MathAngle;
 import axelotol.modules.impl.combat.kkkshkea.impl.RotateConstructor;
-import axelotol.events.impl.InputEvent;
 import axelotol.modules.module.ModuleStructure;
 import axelotol.util.autobrew.BotMovementController;
 import axelotol.util.math.TaskPriority;
@@ -24,24 +24,54 @@ import java.util.concurrent.ThreadLocalRandom;
 public final class PveBypass {
 
     public enum Profile {
-        VANILLA("Обычный", 60, 95, 4.4, false),
-        HOLYWORLD("HolyWorld", 125, 190, 4.1, true),
-        SPOOKYTIME("SpookyTime", 105, 165, 4.2, true),
-        FUNTIME("FunTime", 115, 175, 4.2, true),
-        REALLYWORLD("ReallyWorld", 90, 145, 4.3, true);
+        VANILLA("Обычный", 55, 90, 4.4, false, 0.85F, 45.0F, 35.0F, 12.0F, true),
+        HOLYWORLD("HolyWorld", 130, 195, 4.1, true, 0.34F, 11.0F, 8.5F, 4.5F, false),
+        SPOOKYTIME("SpookyTime", 105, 165, 4.2, true, 0.48F, 16.0F, 12.0F, 6.5F, true),
+        FUNTIME("FunTime", 115, 175, 4.2, true, 0.42F, 14.0F, 10.5F, 6.0F, false),
+        REALLYWORLD("ReallyWorld", 85, 140, 4.3, true, 0.56F, 20.0F, 15.0F, 8.0F, true);
 
         public final String label;
         public final long minDelayMs;
         public final long maxDelayMs;
         public final double reach;
         public final boolean smoothRotate;
+        public final float smoothFactor;
+        public final float maxYawStep;
+        public final float maxPitchStep;
+        public final float settleDeg;
+        public final boolean allowSprintNear;
+        public final AngleConfig angleConfig;
 
-        Profile(String label, long minDelayMs, long maxDelayMs, double reach, boolean smoothRotate) {
+        Profile(String label, long minDelayMs, long maxDelayMs, double reach, boolean smoothRotate,
+                float smoothFactor, float maxYawStep, float maxPitchStep, float settleDeg, boolean allowSprintNear) {
             this.label = label;
             this.minDelayMs = minDelayMs;
             this.maxDelayMs = maxDelayMs;
             this.reach = reach;
             this.smoothRotate = smoothRotate;
+            this.smoothFactor = smoothFactor;
+            this.maxYawStep = maxYawStep;
+            this.maxPitchStep = maxPitchStep;
+            this.settleDeg = settleDeg;
+            this.allowSprintNear = allowSprintNear;
+            this.angleConfig = new AngleConfig(new RotateConstructor("Pve-" + label) {
+                @Override
+                public Angle limitAngleChange(Angle currentAngle, Angle targetAngle, Vec3d vec3d, Entity entity) {
+                    Angle delta = MathAngle.calculateDelta(currentAngle, targetAngle);
+                    float yawStep = MathHelper.clamp(delta.getYaw() * smoothFactor, -maxYawStep, maxYawStep);
+                    float pitchStep = MathHelper.clamp(delta.getPitch() * smoothFactor, -maxPitchStep, maxPitchStep);
+                    Angle next = new Angle(
+                            currentAngle.getYaw() + yawStep,
+                            MathHelper.clamp(currentAngle.getPitch() + pitchStep, -89.5F, 89.5F)
+                    );
+                    return smoothRotate ? next.adjustSensitivity() : next;
+                }
+
+                @Override
+                public Vec3d randomValue() {
+                    return Vec3d.ZERO;
+                }
+            }, true, true);
         }
 
         public static Profile byName(String name) {
@@ -70,26 +100,6 @@ public final class PveBypass {
         }
     }
 
-    private static final RotateConstructor SMOOTH_ROTATE = new RotateConstructor("PveSmooth") {
-        @Override
-        public Angle limitAngleChange(Angle currentAngle, Angle targetAngle, Vec3d vec3d, Entity entity) {
-            Angle delta = MathAngle.calculateDelta(currentAngle, targetAngle);
-            float yawStep = MathHelper.clamp(delta.getYaw() * 0.45F, -14.0F, 14.0F);
-            float pitchStep = MathHelper.clamp(delta.getPitch() * 0.45F, -11.0F, 11.0F);
-            return new Angle(
-                    currentAngle.getYaw() + yawStep,
-                    MathHelper.clamp(currentAngle.getPitch() + pitchStep, -89.5F, 89.5F)
-            );
-        }
-
-        @Override
-        public Vec3d randomValue() {
-            return Vec3d.ZERO;
-        }
-    };
-
-    private static final AngleConfig SMOOTH_CONFIG = new AngleConfig(SMOOTH_ROTATE, true, true);
-
     private PveBypass() {}
 
     public static void rotateTo(Vec3d target, Profile profile, ModuleStructure owner) {
@@ -99,7 +109,7 @@ public final class PveBypass {
             float jitter = (ThreadLocalRandom.current().nextFloat() - 0.5F) * 0.35F;
             angle = new Angle(angle.getYaw() + jitter, angle.getPitch() + jitter * 0.5F);
         }
-        AngleConnection.INSTANCE.rotateTo(angle, 2, profile.smoothRotate ? SMOOTH_CONFIG : AngleConfig.DEFAULT, TaskPriority.HIGH_IMPORTANCE_1, owner);
+        AngleConnection.INSTANCE.rotateTo(angle, 2, profile.angleConfig, TaskPriority.HIGH_IMPORTANCE_1, owner);
     }
 
     public static void selectBestTool(BlockState state) {
@@ -122,10 +132,21 @@ public final class PveBypass {
     }
 
     public static void applyMovementOrWalk(BotMovementController movement, BlockPos targetPos, InputEvent event) {
+        applyMovementOrWalk(movement, targetPos, Profile.FUNTIME, event);
+    }
+
+    public static void applyMovementOrWalk(BotMovementController movement, BlockPos targetPos, Profile profile, InputEvent event) {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || targetPos == null) return;
         if (movement != null && movement.isActive() && !movement.getPath().isEmpty()) {
-            event.setInput(movement.applyInput(event.getInput()));
+            PlayerInput in = movement.applyInput(event.getInput());
+            if (!profile.allowSprintNear && in.sprint()) {
+                double distSq = mc.player.getEntityPos().squaredDistanceTo(Vec3d.ofCenter(targetPos));
+                if (distSq < 25.0) {
+                    in = new PlayerInput(in.forward(), in.backward(), in.left(), in.right(), in.jump(), in.sneak(), false);
+                }
+            }
+            event.setInput(in);
             return;
         }
         Vec3d diff = Vec3d.ofCenter(targetPos).subtract(mc.player.getEntityPos());
@@ -133,7 +154,7 @@ public final class PveBypass {
         if (horizSq < 0.35) return;
         double degrees = MathHelper.wrapDegrees(MoveUtil.getDegreesRelativeToView(diff, mc.player.getYaw()));
         boolean jump = mc.player.horizontalCollision && mc.player.isOnGround();
-        boolean sprint = mc.player.isOnGround() && Math.abs(degrees) < 45.0 && horizSq > 4.0;
+        boolean sprint = mc.player.isOnGround() && Math.abs(degrees) < 40.0 && horizSq > (profile.allowSprintNear ? 4.0 : 25.0);
         PlayerInput base = new PlayerInput(false, false, false, false, jump, false, sprint);
         event.setInput(MoveUtil.getDirectionalInputForDegrees(base, degrees, 18.0F));
     }
