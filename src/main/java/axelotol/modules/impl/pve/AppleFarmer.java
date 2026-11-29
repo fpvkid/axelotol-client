@@ -36,13 +36,16 @@ import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.RaycastContext;
 
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
-@FunctionRegister(name = "AppleFarmer", category = ModuleCategory.PVE, description = "Фулл авто-ферма яблок с легитными обходами: сажает дерево, растит мукой, рубит листву и ствол")
+@FunctionRegister(name = "AppleFarmer", category = ModuleCategory.PVE, description = "Фулл авто-ферма яблок: сажает дерево, растит мукой, рубит листву и ствол по кругу")
 public class AppleFarmer extends ModuleStructure {
 
     public final SelectSetting bypass = new SelectSetting("Обход", "Античит-профиль сервера")
@@ -52,6 +55,9 @@ public class AppleFarmer extends ModuleStructure {
     public final SelectSetting saplingType = new SelectSetting("Саженец", "Какое дерево сажать")
             .value("Дуб", "Тёмный дуб", "Любой")
             .selected("Дуб");
+
+    public final BooleanSetting silent = new BooleanSetting("Сайлент", "Серверная наводка без поворота камеры")
+            .setValue(false);
 
     public final BooleanSetting useBoneMeal = new BooleanSetting("Костная мука", "Автоматически растить саженец костной мукой")
             .setValue(true);
@@ -75,6 +81,8 @@ public class AppleFarmer extends ModuleStructure {
     private final BotMovementController movement = new BotMovementController();
     private final StopWatch actionTimer = new StopWatch();
     private final StopWatch repathTimer = new StopWatch();
+    private final StopWatch targetStuckTimer = new StopWatch();
+    private final Map<BlockPos, Long> ignoredUntil = new HashMap<>();
 
     private BlockPos farmSpot;
     private BlockPos breakTarget;
@@ -87,7 +95,7 @@ public class AppleFarmer extends ModuleStructure {
 
     public AppleFarmer() {
         super();
-        settings(bypass, saplingType, useBoneMeal, chopLogs, pickupDrops, radius, autoTool, highlight);
+        settings(bypass, saplingType, silent, useBoneMeal, chopLogs, pickupDrops, radius, autoTool, highlight);
     }
 
     public static AppleFarmer getInstance() {
@@ -102,6 +110,9 @@ public class AppleFarmer extends ModuleStructure {
         aimPoint = null;
         dropTarget = null;
         aimWarmupTicks = 0;
+        lastFrameNs = 0L;
+        ignoredUntil.clear();
+        targetStuckTimer.reset();
     }
 
     @Override
@@ -111,6 +122,8 @@ public class AppleFarmer extends ModuleStructure {
         placeTarget = null;
         aimPoint = null;
         dropTarget = null;
+        lastFrameNs = 0L;
+        ignoredUntil.clear();
         if (AngleConnection.INSTANCE.isControlledBy(this)) {
             AngleConnection.INSTANCE.release(this);
         }
@@ -173,6 +186,8 @@ public class AppleFarmer extends ModuleStructure {
 
         PveBypass.Profile profile = PveBypass.Profile.byName(bypass.getSelected());
         int rad = Math.round(radius.getValue());
+        long now = System.currentTimeMillis();
+        ignoredUntil.entrySet().removeIf(e -> e.getValue() <= now);
 
         // 1. Подбор яблок и саженцев
         if (pickupDrops.isValue()) {
@@ -191,24 +206,32 @@ public class AppleFarmer extends ModuleStructure {
             dropTarget = null;
         }
 
-        // 2. Срубаем листву и ствол дерева (строго без удара сквозь блоки!)
+        // 2. Срубаем листву и ствол дерева (без застревания на недосягаемой верхушке)
         if (breakTarget != null && !isTreeBlock(mc.world.getBlockState(breakTarget).getBlock())) {
             breakTarget = null;
             aimWarmupTicks = 0;
             mc.interactionManager.cancelBlockBreaking();
         }
-        if (breakTarget == null) {
-            breakTarget = findNearestTreeBlock(rad);
+        if (breakTarget != null && targetStuckTimer.finished(2600L)) {
+            // Не удалось дотянуться/сломать за 2.6с (например, самый верхний блок листвы) -> пропускаем
+            ignoredUntil.put(breakTarget, now + 12_000L);
+            breakTarget = null;
             aimWarmupTicks = 0;
+            mc.interactionManager.cancelBlockBreaking();
+        }
+        if (breakTarget == null) {
+            breakTarget = findNearestTreeBlock(rad, profile);
+            aimWarmupTicks = 0;
+            targetStuckTimer.reset();
         }
         if (breakTarget != null) {
             placeTarget = null;
             Vec3d visibleSpot = BlockInteractionHelper.findVisibleSpot(breakTarget);
             if (visibleSpot == null) {
-                // Если цель закрыта другим блоком дерева — переключаемся на блокирующий блок!
                 BlockPos blocker = findBlockingTreeBlock(breakTarget);
                 if (blocker != null) {
                     breakTarget = blocker;
+                    targetStuckTimer.reset();
                     visibleSpot = BlockInteractionHelper.findVisibleSpot(breakTarget);
                 }
             }
@@ -221,6 +244,7 @@ public class AppleFarmer extends ModuleStructure {
                 if (!isAimReady(visibleSpot, profile)) {
                     return;
                 }
+                targetStuckTimer.reset();
                 Direction face = faceTowardPlayer(visibleSpot);
                 mc.interactionManager.updateBlockBreakingProgress(breakTarget, face);
                 mc.player.swingHand(Hand.MAIN_HAND);
@@ -263,7 +287,7 @@ public class AppleFarmer extends ModuleStructure {
             return;
         }
 
-        // 4. Сажаем новый саженец на землю (проверка видимости!)
+        // 4. Сажаем новый саженец на землю
         BlockPos soil = resolvePlantSoil(rad);
         if (soil == null) {
             placeTarget = null;
@@ -313,7 +337,7 @@ public class AppleFarmer extends ModuleStructure {
         ));
         if (hit.getType() == HitResult.Type.BLOCK) {
             BlockPos hitPos = hit.getBlockPos();
-            if (isTreeBlock(mc.world.getBlockState(hitPos).getBlock())) {
+            if (!ignoredUntil.containsKey(hitPos) && isTreeBlock(mc.world.getBlockState(hitPos).getBlock())) {
                 return hitPos;
             }
         }
@@ -410,8 +434,9 @@ public class AppleFarmer extends ModuleStructure {
                 || item == Items.PALE_OAK_SAPLING;
     }
 
-    private BlockPos findNearestTreeBlock(int rad) {
+    private BlockPos findNearestTreeBlock(int rad, PveBypass.Profile profile) {
         BlockPos center = farmSpot != null ? farmSpot : mc.player.getBlockPos();
+        int maxReachY = mc.player.getBlockY() + (int) Math.floor(1.6 + profile.reach);
         BlockPos bestVisibleLeaves = null;
         double bestLeavesDist = Double.MAX_VALUE;
         BlockPos bestVisibleLog = null;
@@ -423,6 +448,8 @@ public class AppleFarmer extends ModuleStructure {
             for (int dy = -3; dy <= 10; dy++) {
                 for (int dz = -rad; dz <= rad; dz++) {
                     BlockPos pos = center.add(dx, dy, dz);
+                    if (pos.getY() > maxReachY) continue;
+                    if (ignoredUntil.containsKey(pos)) continue;
                     Block block = mc.world.getBlockState(pos).getBlock();
                     if (!isTreeBlock(block)) continue;
                     double d = mc.player.getEyePos().squaredDistanceTo(Vec3d.ofCenter(pos));
@@ -517,11 +544,11 @@ public class AppleFarmer extends ModuleStructure {
 
     @EventHandler
     public void onRender(WorldRenderEvent event) {
-        if (mc.player != null && mc.world != null && mc.currentScreen == null && aimPoint != null) {
+        if (!silent.isValue() && mc.player != null && mc.world != null && mc.currentScreen == null && aimPoint != null) {
             PveBypass.Profile profile = PveBypass.Profile.byName(bypass.getSelected());
             long now = System.nanoTime();
             float dt = lastFrameNs == 0L ? 0.016F
-                    : net.minecraft.util.math.MathHelper.clamp((now - lastFrameNs) / 1_000_000_000.0F, 0.001F, 0.05F);
+                    : MathHelper.clamp((now - lastFrameNs) / 1_000_000_000.0F, 0.001F, 0.05F);
             lastFrameNs = now;
 
             Angle desired = MathAngle.calculateAngle(aimPoint);
@@ -533,15 +560,15 @@ public class AppleFarmer extends ModuleStructure {
             float maxYaw = profile.maxYawStep * (dt * 20.0F);
             float maxPitch = profile.maxPitchStep * (dt * 20.0F);
 
-            float nextYaw = current.getYaw() + net.minecraft.util.math.MathHelper.clamp(delta.getYaw() * alpha, -maxYaw, maxYaw);
-            float nextPitch = net.minecraft.util.math.MathHelper.clamp(
-                    current.getPitch() + net.minecraft.util.math.MathHelper.clamp(delta.getPitch() * alpha, -maxPitch, maxPitch),
+            float nextYaw = current.getYaw() + MathHelper.clamp(delta.getYaw() * alpha, -maxYaw, maxYaw);
+            float nextPitch = MathHelper.clamp(
+                    current.getPitch() + MathHelper.clamp(delta.getPitch() * alpha, -maxPitch, maxPitch),
                     -89.5F, 89.5F
             );
             if (profile.smoothRotate) {
                 Angle gcd = new Angle(nextYaw, nextPitch).adjustSensitivity();
                 nextYaw = gcd.getYaw();
-                nextPitch = net.minecraft.util.math.MathHelper.clamp(gcd.getPitch(), -89.5F, 89.5F);
+                nextPitch = MathHelper.clamp(gcd.getPitch(), -89.5F, 89.5F);
             }
             mc.player.setYaw(nextYaw);
             mc.player.setPitch(nextPitch);
