@@ -227,7 +227,7 @@ public class Esp extends ModuleStructure {
         target.bot = antiBot != null && antiBot.isState() && antiBot.isBot(player);
         target.logo = axelotolUsers.isValue() && AxelotolPresenceService.getInstance().isAxelotolUser(player.getUuid());
         target.voice = voiceUsers.isValue() ? VoiceState.get(player.getUuid()) : VoiceState.Status.NONE;
-        target.health = Math.max(0f, player.getHealth());
+        target.health = axelotol.util.math.HealthResolver.getHealth(player);
         target.maxHealth = Math.max(1f, player.getMaxHealth());
         int hp = (int) Math.ceil(target.health);
         target.hp = (hp >= 0 && hp < HP_CACHE.length) ? HP_CACHE[hp] : hp + "hp";

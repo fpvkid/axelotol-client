@@ -134,7 +134,7 @@ public class TargetHud extends AbstractHudElement {
     }
 
     private void resetTracking(LivingEntity entity) {
-        visualHealth = entity.getHealth();
+        visualHealth = axelotol.util.math.HealthResolver.getHealth(entity);
         ghostHealth = visualHealth;
     }
 
@@ -225,7 +225,7 @@ public class TargetHud extends AbstractHudElement {
         lastUpdate = now;
         size(WIDTH, HEIGHT);
         float maxHp = Math.max(1f, lastTarget.getMaxHealth());
-        float health = lastTarget.getHealth();
+        float health = axelotol.util.math.HealthResolver.getHealth(lastTarget);
         float absorption = lastTarget.getAbsorptionAmount();
         int tone = UiTheme.gauge(Ease.clamp01(health / maxHp), alpha);
         HudKit.plate(x, y, WIDTH, HEIGHT, alpha);
