@@ -4,6 +4,7 @@ import axelotol.modules.impl.combat.kkkshkea.Angle;
 import axelotol.modules.impl.combat.kkkshkea.AngleConfig;
 import axelotol.modules.impl.combat.kkkshkea.AngleConnection;
 import axelotol.modules.impl.combat.kkkshkea.MathAngle;
+import axelotol.modules.impl.combat.kkkshkea.impl.RotateConstructor;
 import axelotol.events.impl.InputEvent;
 import axelotol.modules.module.ModuleStructure;
 import axelotol.util.autobrew.BotMovementController;
@@ -11,6 +12,7 @@ import axelotol.util.math.TaskPriority;
 import axelotol.util.move.MoveUtil;
 import net.minecraft.block.BlockState;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.entity.Entity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.PlayerInput;
 import net.minecraft.util.math.BlockPos;
@@ -68,16 +70,36 @@ public final class PveBypass {
         }
     }
 
+    private static final RotateConstructor SMOOTH_ROTATE = new RotateConstructor("PveSmooth") {
+        @Override
+        public Angle limitAngleChange(Angle currentAngle, Angle targetAngle, Vec3d vec3d, Entity entity) {
+            Angle delta = MathAngle.calculateDelta(currentAngle, targetAngle);
+            float yawStep = MathHelper.clamp(delta.getYaw() * 0.45F, -14.0F, 14.0F);
+            float pitchStep = MathHelper.clamp(delta.getPitch() * 0.45F, -11.0F, 11.0F);
+            return new Angle(
+                    currentAngle.getYaw() + yawStep,
+                    MathHelper.clamp(currentAngle.getPitch() + pitchStep, -89.5F, 89.5F)
+            );
+        }
+
+        @Override
+        public Vec3d randomValue() {
+            return Vec3d.ZERO;
+        }
+    };
+
+    private static final AngleConfig SMOOTH_CONFIG = new AngleConfig(SMOOTH_ROTATE, true, true);
+
     private PveBypass() {}
 
     public static void rotateTo(Vec3d target, Profile profile, ModuleStructure owner) {
         if (target == null) return;
         Angle angle = MathAngle.calculateAngle(target);
         if (profile == Profile.SPOOKYTIME) {
-            float jitter = (ThreadLocalRandom.current().nextFloat() - 0.5F) * 0.45F;
+            float jitter = (ThreadLocalRandom.current().nextFloat() - 0.5F) * 0.35F;
             angle = new Angle(angle.getYaw() + jitter, angle.getPitch() + jitter * 0.5F);
         }
-        AngleConnection.INSTANCE.rotateTo(angle, AngleConfig.DEFAULT, TaskPriority.HIGH_IMPORTANCE_1, owner);
+        AngleConnection.INSTANCE.rotateTo(angle, 2, profile.smoothRotate ? SMOOTH_CONFIG : AngleConfig.DEFAULT, TaskPriority.HIGH_IMPORTANCE_1, owner);
     }
 
     public static void selectBestTool(BlockState state) {
