@@ -45,7 +45,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-@FunctionRegister(name = "AppleFarmer", category = ModuleCategory.PVE, description = "Фулл авто-ферма яблок: сажает дерево, растит мукой, рубит листву и ствол по кругу")
+@FunctionRegister(name = "AppleFarmer", category = ModuleCategory.PVE, description = "Фулл авто-ферма яблок: сажает дерево, растит мукой, плавно сбривает листву и ствол")
 public class AppleFarmer extends ModuleStructure {
 
     public final SelectSetting bypass = new SelectSetting("Обход", "Античит-профиль сервера")
@@ -82,7 +82,9 @@ public class AppleFarmer extends ModuleStructure {
     private final StopWatch actionTimer = new StopWatch();
     private final StopWatch repathTimer = new StopWatch();
     private final StopWatch targetStuckTimer = new StopWatch();
+    private final StopWatch dropStuckTimer = new StopWatch();
     private final Map<BlockPos, Long> ignoredUntil = new HashMap<>();
+    private final Map<Integer, Long> ignoredDrops = new HashMap<>();
 
     private BlockPos farmSpot;
     private BlockPos breakTarget;
@@ -92,6 +94,7 @@ public class AppleFarmer extends ModuleStructure {
     private long nextDelayMs = 140L;
     private int aimWarmupTicks = 0;
     private long lastFrameNs = 0L;
+    private boolean holdingAttack = false;
 
     public AppleFarmer() {
         super();
@@ -111,19 +114,24 @@ public class AppleFarmer extends ModuleStructure {
         dropTarget = null;
         aimWarmupTicks = 0;
         lastFrameNs = 0L;
+        holdingAttack = false;
         ignoredUntil.clear();
+        ignoredDrops.clear();
         targetStuckTimer.reset();
+        dropStuckTimer.reset();
     }
 
     @Override
     public void deactivate() {
         movement.halt();
+        releaseAttack();
         breakTarget = null;
         placeTarget = null;
         aimPoint = null;
         dropTarget = null;
         lastFrameNs = 0L;
         ignoredUntil.clear();
+        ignoredDrops.clear();
         if (AngleConnection.INSTANCE.isControlledBy(this)) {
             AngleConnection.INSTANCE.release(this);
         }
@@ -132,19 +140,34 @@ public class AppleFarmer extends ModuleStructure {
         }
     }
 
+    private void releaseAttack() {
+        if (holdingAttack) {
+            mc.options.attackKey.setPressed(false);
+            holdingAttack = false;
+        }
+    }
+
     @EventHandler
     public void onInput(InputEvent event) {
         if (mc.player == null) return;
         PveBypass.Profile profile = PveBypass.Profile.byName(bypass.getSelected());
         if (dropTarget != null && dropTarget.isAlive()) {
-            PveBypass.applyMovementOrWalk(movement, dropTarget.getBlockPos(), profile, event);
+            if (movement.isActive() && !movement.getPath().isEmpty()) {
+                event.setInput(movement.applyInput(event.getInput()));
+            } else if (hasDirectWalkSight(dropTarget.getEntityPos())) {
+                PveBypass.applyMovementOrWalk(null, dropTarget.getBlockPos(), profile, event);
+            }
             return;
         }
         BlockPos target = breakTarget != null ? breakTarget : placeTarget;
         if (target != null) {
             Vec3d spot = BlockInteractionHelper.findVisibleSpot(target);
             if (spot == null || mc.player.getEyePos().squaredDistanceTo(spot) > profile.reach * profile.reach) {
-                PveBypass.applyMovementOrWalk(movement, target, profile, event);
+                if (movement.isActive() && !movement.getPath().isEmpty()) {
+                    event.setInput(movement.applyInput(event.getInput()));
+                } else if (hasDirectWalkSight(Vec3d.ofCenter(target))) {
+                    PveBypass.applyMovementOrWalk(null, target, profile, event);
+                }
             }
         }
     }
@@ -182,45 +205,63 @@ public class AppleFarmer extends ModuleStructure {
     @EventHandler
     public void onTick(TickEvent event) {
         if (mc.player == null || mc.world == null || mc.interactionManager == null) return;
-        if (mc.player.isUsingItem() || mc.currentScreen != null) return;
+        if (mc.player.isUsingItem() || mc.currentScreen != null) {
+            releaseAttack();
+            return;
+        }
 
         PveBypass.Profile profile = PveBypass.Profile.byName(bypass.getSelected());
         int rad = Math.round(radius.getValue());
         long now = System.currentTimeMillis();
         ignoredUntil.entrySet().removeIf(e -> e.getValue() <= now);
+        ignoredDrops.entrySet().removeIf(e -> e.getValue() <= now);
 
-        // 1. Подбор яблок и саженцев
+        // 1. Подбор только достижимых яблок и саженцев (не ломимся сквозь блоки!)
         if (pickupDrops.isValue()) {
-            dropTarget = findNearestDrop(rad);
+            if (dropTarget != null && (!dropTarget.isAlive() || dropStuckTimer.finished(2800L))) {
+                if (dropTarget.isAlive()) {
+                    ignoredDrops.put(dropTarget.getId(), now + 6000L);
+                }
+                dropTarget = null;
+            }
+            if (dropTarget == null) {
+                dropTarget = findNearestReachableDrop(rad);
+                dropStuckTimer.reset();
+            }
             if (dropTarget != null) {
+                releaseAttack();
                 breakTarget = null;
                 placeTarget = null;
+                BlockPos dropPos = dropTarget.getBlockPos();
                 if (!movement.isActive() || repathTimer.finished(650L)) {
                     repathTimer.reset();
-                    movement.navigateTo(dropTarget.getBlockPos());
+                    boolean foundPath = movement.navigateTo(dropPos);
+                    if (!foundPath && !hasDirectWalkSight(dropTarget.getEntityPos())) {
+                        ignoredDrops.put(dropTarget.getId(), now + 6000L);
+                        dropTarget = null;
+                        movement.halt();
+                        return;
+                    }
                 }
-                movement.tick(1.0);
+                movement.tick(0.9);
                 return;
             }
         } else {
             dropTarget = null;
         }
 
-        // 2. Срубаем листву и ствол дерева (без застревания на недосягаемой верхушке)
+        // 2. Срубаем листву и ствол дерева — зажимаем ЛКМ и плавно водим!
         if (breakTarget != null && !isTreeBlock(mc.world.getBlockState(breakTarget).getBlock())) {
             breakTarget = null;
             aimWarmupTicks = 0;
-            mc.interactionManager.cancelBlockBreaking();
         }
         if (breakTarget != null && targetStuckTimer.finished(2600L)) {
-            // Не удалось дотянуться/сломать за 2.6с (например, самый верхний блок листвы) -> пропускаем
             ignoredUntil.put(breakTarget, now + 12_000L);
             breakTarget = null;
             aimWarmupTicks = 0;
-            mc.interactionManager.cancelBlockBreaking();
         }
         if (breakTarget == null) {
-            breakTarget = findNearestTreeBlock(rad, profile);
+            breakTarget = findNextTreeBlockByAngle(rad, profile);
             aimWarmupTicks = 0;
             targetStuckTimer.reset();
         }
@@ -239,16 +280,21 @@ public class AppleFarmer extends ModuleStructure {
             if (visibleSpot != null && mc.player.getEyePos().squaredDistanceTo(visibleSpot) <= profile.reach * profile.reach) {
                 movement.halt();
                 if (autoTool.isValue() && switchToolSafe(breakTarget, profile)) {
+                    releaseAttack();
                     return;
                 }
                 if (!isAimReady(visibleSpot, profile)) {
                     return;
                 }
                 targetStuckTimer.reset();
+                // Зажимаем атаку и непрерывно ведём по блокам листвы!
+                mc.options.attackKey.setPressed(true);
+                holdingAttack = true;
                 Direction face = faceTowardPlayer(visibleSpot);
                 mc.interactionManager.updateBlockBreakingProgress(breakTarget, face);
                 mc.player.swingHand(Hand.MAIN_HAND);
             } else {
+                releaseAttack();
                 mc.interactionManager.cancelBlockBreaking();
                 if (!movement.isActive() || repathTimer.finished(850L)) {
                     repathTimer.reset();
@@ -259,6 +305,8 @@ public class AppleFarmer extends ModuleStructure {
             }
             return;
         }
+
+        releaseAttack();
 
         // 3. Если есть саженец -> растим костной мукой
         BlockPos existingSapling = findExistingSapling(rad);
@@ -315,6 +363,30 @@ public class AppleFarmer extends ModuleStructure {
             mc.interactionManager.interactBlock(mc.player, Hand.MAIN_HAND, hit);
             mc.player.swingHand(Hand.MAIN_HAND);
         }
+    }
+
+    private boolean hasDirectWalkSight(Vec3d targetPos) {
+        if (mc.player == null || mc.world == null) return false;
+        Vec3d start = mc.player.getEntityPos().add(0, 0.9, 0);
+        Vec3d end = targetPos.add(0, 0.5, 0);
+        if (start.squaredDistanceTo(end) > 64.0) return false;
+        BlockHitResult hit = mc.world.raycast(new RaycastContext(
+                start, end, RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, mc.player
+        ));
+        return hit.getType() == HitResult.Type.MISS;
+    }
+
+    private ItemEntity findNearestReachableDrop(int rad) {
+        List<ItemEntity> items = mc.world.getEntitiesByClass(
+                ItemEntity.class,
+                mc.player.getBoundingBox().expand(rad),
+                e -> e.isAlive() && !ignoredDrops.containsKey(e.getId()) && isWantedDrop(e.getStack().getItem())
+        );
+        return items.stream()
+                .filter(e -> hasDirectWalkSight(e.getEntityPos())
+                        || !AStarPathfinder.findPath(mc.player.getBlockPos(), e.getBlockPos()).isEmpty())
+                .min(Comparator.comparingDouble(e -> mc.player.squaredDistanceTo(e)))
+                .orElse(null);
     }
 
     private Vec3d findTopSpotIfVisible(BlockPos soil) {
@@ -414,17 +486,6 @@ public class AppleFarmer extends ModuleStructure {
         };
     }
 
-    private ItemEntity findNearestDrop(int rad) {
-        List<ItemEntity> items = mc.world.getEntitiesByClass(
-                ItemEntity.class,
-                mc.player.getBoundingBox().expand(rad),
-                e -> e.isAlive() && isWantedDrop(e.getStack().getItem())
-        );
-        return items.stream()
-                .min(Comparator.comparingDouble(e -> mc.player.squaredDistanceTo(e)))
-                .orElse(null);
-    }
-
     private boolean isWantedDrop(Item item) {
         return item == Items.APPLE
                 || item == Items.GOLDEN_APPLE
@@ -434,13 +495,15 @@ public class AppleFarmer extends ModuleStructure {
                 || item == Items.PALE_OAK_SAPLING;
     }
 
-    private BlockPos findNearestTreeBlock(int rad, PveBypass.Profile profile) {
+    private BlockPos findNextTreeBlockByAngle(int rad, PveBypass.Profile profile) {
         BlockPos center = farmSpot != null ? farmSpot : mc.player.getBlockPos();
         int maxReachY = mc.player.getBlockY() + (int) Math.floor(1.6 + profile.reach);
+        Angle cam = MathAngle.cameraAngle();
+
         BlockPos bestVisibleLeaves = null;
-        double bestLeavesDist = Double.MAX_VALUE;
+        double bestLeavesScore = Double.MAX_VALUE;
         BlockPos bestVisibleLog = null;
-        double bestVisibleLogDist = Double.MAX_VALUE;
+        double bestLogScore = Double.MAX_VALUE;
         BlockPos bestAny = null;
         double bestAnyDist = Double.MAX_VALUE;
 
@@ -453,23 +516,22 @@ public class AppleFarmer extends ModuleStructure {
                     Block block = mc.world.getBlockState(pos).getBlock();
                     if (!isTreeBlock(block)) continue;
                     double d = mc.player.getEyePos().squaredDistanceTo(Vec3d.ofCenter(pos));
-                    boolean visible = BlockInteractionHelper.findVisibleSpot(pos) != null;
-                    if (isLeaves(block)) {
-                        if (visible && d < bestLeavesDist) {
-                            bestLeavesDist = d;
+                    Vec3d spot = BlockInteractionHelper.findVisibleSpot(pos);
+                    if (spot != null) {
+                        Angle a = MathAngle.calculateAngle(spot);
+                        Angle delta = MathAngle.calculateDelta(cam, a);
+                        double angleCost = Math.hypot(delta.getYaw(), delta.getPitch());
+                        double score = angleCost + Math.sqrt(d) * 4.0;
+                        if (isLeaves(block) && score < bestLeavesScore) {
+                            bestLeavesScore = score;
                             bestVisibleLeaves = pos;
-                        } else if (d < bestAnyDist) {
-                            bestAnyDist = d;
-                            bestAny = pos;
-                        }
-                    } else if (chopLogs.isValue() && isLog(block)) {
-                        if (visible && d < bestVisibleLogDist) {
-                            bestVisibleLogDist = d;
+                        } else if (chopLogs.isValue() && isLog(block) && score < bestLogScore) {
+                            bestLogScore = score;
                             bestVisibleLog = pos;
-                        } else if (d < bestAnyDist) {
-                            bestAnyDist = d;
-                            bestAny = pos;
                         }
+                    } else if (d < bestAnyDist) {
+                        bestAnyDist = d;
+                        bestAny = pos;
                     }
                 }
             }

@@ -108,8 +108,10 @@ public class AutoWarden extends ModuleStructure {
 
     private final BotMovementController movement = new BotMovementController();
     private final Set<BlockPos> lootedChests = new HashSet<>();
+    private final java.util.Map<BlockPos, Long> ignoredChests = new java.util.HashMap<>();
     private final StopWatch actionTimer = new StopWatch();
     private final StopWatch repathTimer = new StopWatch();
+    private final StopWatch chestStuckTimer = new StopWatch();
     private final StopWatch leaveCooldown = new StopWatch();
 
     private BlockPos chestTarget;
@@ -319,7 +321,14 @@ public class AutoWarden extends ModuleStructure {
         }
 
         // 6. Поиск ближайшего сундука и проверка таймера над ним
+        long now = System.currentTimeMillis();
+        ignoredChests.entrySet().removeIf(e -> e.getValue() <= now);
         if (chestTarget != null && (!isChestBlock(mc.world.getBlockState(chestTarget).getBlock()) || lootedChests.contains(chestTarget))) {
+            chestTarget = null;
+            aimTicks = 0;
+        }
+        if (chestTarget != null && !isChestLockedByTimer(chestTarget) && chestStuckTimer.finished(7000L)) {
+            ignoredChests.put(chestTarget, now + 10_000L);
             chestTarget = null;
             aimTicks = 0;
         }
@@ -327,6 +336,7 @@ public class AutoWarden extends ModuleStructure {
             repathTimer.reset();
             chestTarget = findNearestChest(Math.round(radius.getValue()));
             aimTicks = 0;
+            chestStuckTimer.reset();
             if (chestTarget == null) {
                 movement.halt();
                 return;
@@ -530,7 +540,7 @@ public class AutoWarden extends ModuleStructure {
             for (int dy = -12; dy <= 12; dy++) {
                 for (int dz = -rad; dz <= rad; dz++) {
                     BlockPos pos = origin.add(dx, dy, dz);
-                    if (lootedChests.contains(pos)) continue;
+                    if (lootedChests.contains(pos) || ignoredChests.containsKey(pos)) continue;
                     if (!isChestBlock(mc.world.getBlockState(pos).getBlock())) continue;
                     double d = origin.getSquaredDistance(pos);
                     if (d < bestDist) {
