@@ -39,17 +39,24 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-@FunctionRegister(name = "WardenESP", category = ModuleCategory.RENDER, description = "Подсвечивает сундуки данжа Вардена на FunTime, таймеры над ними, крикуны и Вардена")
+@FunctionRegister(name = "WardenESP", category = ModuleCategory.RENDER, description = "Подсвечивает сундуки данжа Вардена на FunTime и рисует большой неймтаг-таймер сквозь стены")
 public class WardenESP extends ModuleStructure {
 
-    public final BooleanSetting chests = new BooleanSetting("Сундуки", "Подсвечивать сундуки и таймеры над ними")
+    public final BooleanSetting onlyWithTimer = new BooleanSetting("Только с таймером", "Игнорировать обычные сундуки без голограммы-таймера")
             .setValue(true);
 
-    public final BooleanSetting extraContainers = new BooleanSetting("Бочки и шалкеры", "Подсвечивать бочки и шалкеры")
+    public final BooleanSetting chests = new BooleanSetting("Сундуки", "Подсвечивать сундуки данжа Вардена")
             .setValue(true);
 
-    public final BooleanSetting timersOverlay = new BooleanSetting("Таймеры 2D", "Рисовать таймер и дистанцию над сундуками сквозь стены")
+    public final BooleanSetting extraContainers = new BooleanSetting("Бочки и шалкеры", "Подсвечивать бочки и шалкеры с таймером")
             .setValue(true);
+
+    public final BooleanSetting timersOverlay = new BooleanSetting("Неймтаг-таймеры", "Большой неймтаг с таймером и дистанцией сквозь стены")
+            .setValue(true);
+
+    public final SliderSettings tagSize = new SliderSettings("Размер таймера", "Размер текста неймтага над сундуком")
+            .range(6.0F, 14.0F)
+            .setValue(9.5F);
 
     public final BooleanSetting sculk = new BooleanSetting("Крикуны и сенсоры", "Подсвечивать скалк-крикуны и сенсоры")
             .setValue(true);
@@ -57,9 +64,9 @@ public class WardenESP extends ModuleStructure {
     public final BooleanSetting wardenMob = new BooleanSetting("Варден", "Подсвечивать сущность Вардена")
             .setValue(true);
 
-    public final SliderSettings range = new SliderSettings("Радиус", "Дистанция поиска блоков")
-            .range(16, 96)
-            .setValue(56);
+    public final SliderSettings range = new SliderSettings("Радиус", "Дистанция поиска")
+            .range(16, 128)
+            .setValue(64);
 
     public final ColorSetting chestColor = new ColorSetting("Цвет сундуков", "Цвет рамки сундуков")
             .value(ColorUtil.getColor(0, 230, 210, 235));
@@ -75,7 +82,7 @@ public class WardenESP extends ModuleStructure {
 
     public WardenESP() {
         super();
-        settings(chests, extraContainers, timersOverlay, sculk, wardenMob, range, chestColor, notify);
+        settings(onlyWithTimer, chests, extraContainers, timersOverlay, tagSize, sculk, wardenMob, range, chestColor, notify);
     }
 
     public static WardenESP getInstance() {
@@ -101,7 +108,7 @@ public class WardenESP extends ModuleStructure {
     @EventHandler
     public void onTick(TickEvent event) {
         if (mc.player == null || mc.world == null) return;
-        if (!scanTimer.finished(450L)) return;
+        if (!scanTimer.finished(400L)) return;
         scanTimer.reset();
 
         foundChests.clear();
@@ -112,13 +119,16 @@ public class WardenESP extends ModuleStructure {
         BlockPos origin = mc.player.getBlockPos();
 
         for (int dx = -rad; dx <= rad; dx++) {
-            for (int dy = -20; dy <= 20; dy++) {
+            for (int dy = -24; dy <= 24; dy++) {
                 for (int dz = -rad; dz <= rad; dz++) {
                     BlockPos pos = origin.add(dx, dy, dz);
                     Block b = mc.world.getBlockState(pos).getBlock();
                     if (isTargetChest(b)) {
-                        foundChests.add(pos);
                         String timer = findTimerAbove(pos);
+                        if (onlyWithTimer.isValue() && (timer == null || timer.isEmpty())) {
+                            continue;
+                        }
+                        foundChests.add(pos);
                         if (timer != null && !timer.isEmpty()) {
                             chestTimers.put(pos, timer);
                         }
@@ -138,7 +148,7 @@ public class WardenESP extends ModuleStructure {
         if (mc.world == null || chestPos == null) return null;
         Box search = new Box(
                 chestPos.getX() - 1.5, chestPos.getY() - 0.5, chestPos.getZ() - 1.5,
-                chestPos.getX() + 2.5, chestPos.getY() + 4.5, chestPos.getZ() + 2.5
+                chestPos.getX() + 2.5, chestPos.getY() + 4.8, chestPos.getZ() + 2.5
         );
         String bestText = null;
         double bestDist = Double.MAX_VALUE;
@@ -186,7 +196,9 @@ public class WardenESP extends ModuleStructure {
 
         int cColor = chestColor.getColor();
         for (BlockPos pos : foundChests) {
-            Render3D.drawBox(new Box(pos), cColor, 2.0F, true, true, false);
+            String timer = chestTimers.get(pos);
+            int boxColor = isReadyText(timer) ? ColorUtil.getColor(85, 255, 150, 235) : cColor;
+            Render3D.drawBox(new Box(pos), boxColor, 2.5F, true, true, false);
         }
 
         int sColor = ColorUtil.getColor(175, 90, 255, 190);
@@ -196,7 +208,7 @@ public class WardenESP extends ModuleStructure {
 
         if (wardenMob.isValue()) {
             int wColor = ColorUtil.getColor(255, 55, 75, 240);
-            for (WardenEntity warden : mc.world.getEntitiesByClass(WardenEntity.class, mc.player.getBoundingBox().expand(96), Entity::isAlive)) {
+            for (WardenEntity warden : mc.world.getEntitiesByClass(WardenEntity.class, mc.player.getBoundingBox().expand(128), Entity::isAlive)) {
                 Render3D.drawEntityESP(warden, wColor, 2.5F, true, false);
             }
         }
@@ -205,43 +217,48 @@ public class WardenESP extends ModuleStructure {
     @EventHandler
     public void onDraw(DrawEvent event) {
         if (!timersOverlay.isValue() || mc.player == null || mc.world == null) return;
-        float size = 5.5F;
+        float size = tagSize.getValue();
         float lineH = Fonts.MEDIUM.getHeight(size);
 
         for (BlockPos pos : foundChests) {
-            Vec3d worldPos = new Vec3d(pos.getX() + 0.5, pos.getY() + 1.45, pos.getZ() + 0.5);
+            String timer = chestTimers.get(pos);
+            if (onlyWithTimer.isValue() && (timer == null || timer.isEmpty())) continue;
+
+            Vec3d worldPos = new Vec3d(pos.getX() + 0.5, pos.getY() + 1.65, pos.getZ() + 0.5);
             Vec3d screen = Projection.worldSpaceToScreenSpace(worldPos);
             if (screen.z <= 0.0 || screen.z >= 1.0) continue;
 
             int dist = (int) Math.round(Math.sqrt(mc.player.squaredDistanceTo(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5)));
-            String timer = chestTimers.get(pos);
-            String label = timer != null ? ("[" + dist + "м] " + timer) : ("[" + dist + "м] Сундук");
+            String label = timer != null ? (timer + "  [" + dist + "м]") : ("Сундук  [" + dist + "м]");
             int textColor = isReadyText(timer) ? 0xFF55FF99 : (timer != null ? 0xFFFFD166 : 0xFFE0E0E0);
+            int borderColor = isReadyText(timer) ? 0x8855FF99 : 0x55FFD166;
 
-            drawBadge((float) screen.x, (float) screen.y, label, size, lineH, textColor);
+            drawNametag((float) screen.x, (float) screen.y, label, size, lineH, textColor, borderColor);
         }
 
         if (wardenMob.isValue()) {
             float pt = event.getPartialTicks();
-            for (WardenEntity warden : mc.world.getEntitiesByClass(WardenEntity.class, mc.player.getBoundingBox().expand(96), Entity::isAlive)) {
+            for (WardenEntity warden : mc.world.getEntitiesByClass(WardenEntity.class, mc.player.getBoundingBox().expand(128), Entity::isAlive)) {
                 double px = MathHelper.lerp(pt, warden.lastX, warden.getX());
-                double py = MathHelper.lerp(pt, warden.lastY, warden.getY()) + warden.getHeight() + 0.45;
+                double py = MathHelper.lerp(pt, warden.lastY, warden.getY()) + warden.getHeight() + 0.55;
                 double pz = MathHelper.lerp(pt, warden.lastZ, warden.getZ());
                 Vec3d screen = Projection.worldSpaceToScreenSpace(new Vec3d(px, py, pz));
                 if (screen.z <= 0.0 || screen.z >= 1.0) continue;
                 int dist = (int) Math.round(mc.player.distanceTo(warden));
-                drawBadge((float) screen.x, (float) screen.y, "Варден [" + dist + "м]", size, lineH, 0xFFFF5578);
+                drawNametag((float) screen.x, (float) screen.y, "ВАРДЕН  [" + dist + "м]", size, lineH, 0xFFFF5578, 0x88FF5578);
             }
         }
     }
 
-    private void drawBadge(float cx, float cy, String text, float size, float lineH, int color) {
+    private void drawNametag(float cx, float cy, String text, float size, float lineH, int color, int borderColor) {
         float w = Fonts.MEDIUM.getWidth(text, size);
+        float padX = 6.0F;
+        float padY = 2.5F;
         float x = cx - w * 0.5F;
         float y = cy - lineH * 0.5F;
-        float h = lineH + 2.5F;
-        Render2D.rect(x - 4.0F, y - 1.25F, w + 8.0F, h, 0xD20A0A0E, 2.0F);
-        Render2D.outline(x - 4.0F, y - 1.25F, w + 8.0F, h, 0.5F, 0x24FFFFFF, 2.0F);
+        float h = lineH + padY * 2.0F;
+        Render2D.rect(x - padX, y - padY, w + padX * 2.0F, h, 0xDC080A0F, 3.0F);
+        Render2D.outline(x - padX, y - padY, w + padX * 2.0F, h, 1.0F, borderColor, 3.0F);
         Fonts.MEDIUM.draw(text, x, y, size, color);
     }
 
