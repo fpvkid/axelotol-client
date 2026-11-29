@@ -359,7 +359,7 @@ public class AppleFarmer extends ModuleStructure {
                 movement.halt();
             }
             if (dropTarget == null) {
-                dropTarget = findNearestDrop(rad);
+                dropTarget = findNearestDrop(rad, null);
                 dropStuckTimer.reset();
                 if (dropTarget != null) {
                     lastDropDistanceSq = mc.player.squaredDistanceTo(dropTarget);
@@ -568,6 +568,13 @@ public class AppleFarmer extends ModuleStructure {
                 return;
             }
             if (!hasItemAnywhere(Items.DIRT)) {
+                dropTarget = findNearestDrop(rad, Items.DIRT);
+                if (dropTarget != null) {
+                    lastDropDistanceSq = mc.player.squaredDistanceTo(dropTarget);
+                    dropStuckTimer.reset();
+                    movement.halt();
+                    return;
+                }
                 if (tryStartChestRestock(Items.DIRT, rad)) return;
                 placeTarget = null;
                 warnMissing("земли для посадки");
@@ -735,11 +742,14 @@ public class AppleFarmer extends ModuleStructure {
         return hit.getType() == HitResult.Type.MISS;
     }
 
-    private ItemEntity findNearestDrop(int rad) {
+    private ItemEntity findNearestDrop(int rad, Item requiredItem) {
         List<ItemEntity> items = mc.world.getEntitiesByClass(
                 ItemEntity.class,
                 mc.player.getBoundingBox().expand(rad),
-                e -> e.isAlive() && !ignoredDrops.containsKey(e.getId()) && isWantedDrop(e.getStack().getItem())
+                e -> e.isAlive() && !ignoredDrops.containsKey(e.getId())
+                        && (requiredItem == null
+                        ? isWantedDrop(e.getStack().getItem())
+                        : e.getStack().getItem() == requiredItem)
         );
         Comparator<ItemEntity> nearest = Comparator.comparingDouble(e -> mc.player.squaredDistanceTo(e));
         ItemEntity visible = items.stream()
@@ -842,8 +852,7 @@ public class AppleFarmer extends ModuleStructure {
                 || item == Items.OAK_LOG
                 || item == Items.DARK_OAK_LOG
                 || item == Items.PALE_OAK_LOG
-                || item == Items.STICK
-                || item == Items.DIRT;
+                || item == Items.STICK;
     }
 
     private BlockPos findNextTreeBlockByAngle(int rad) {
