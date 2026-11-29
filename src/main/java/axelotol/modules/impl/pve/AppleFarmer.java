@@ -27,9 +27,11 @@ import net.minecraft.block.Block;
 import net.minecraft.block.Blocks;
 import net.minecraft.client.gui.screen.ingame.GenericContainerScreen;
 import net.minecraft.entity.ItemEntity;
+import net.minecraft.item.AxeItem;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
+import net.minecraft.item.ShearsItem;
 import net.minecraft.screen.GenericContainerScreenHandler;
 import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.util.Hand;
@@ -74,6 +76,9 @@ public class AppleFarmer extends ModuleStructure {
     public final BooleanSetting takeFromChests = new BooleanSetting("Брать из сундуков", "Забирать саженцы и муку из ближайших сундуков")
             .setValue(true);
 
+    public final BooleanSetting takeTools = new BooleanSetting("Брать инструменты", "Забирать топор и ножницы из сундуков, если их нет в инвентаре")
+            .setValue(false);
+
     public final SliderSettings radius = new SliderSettings("Радиус", "Радиус поиска дерева, сундуков и дропа")
             .range(4, 24)
             .setValue(12);
@@ -109,7 +114,7 @@ public class AppleFarmer extends ModuleStructure {
 
     public AppleFarmer() {
         super();
-        settings(bypass, saplingType, silent, useBoneMeal, chopLogs, pickupDrops, takeFromChests, radius, autoTool, highlight);
+        settings(bypass, saplingType, silent, useBoneMeal, chopLogs, pickupDrops, takeFromChests, takeTools, radius, autoTool, highlight);
     }
 
     public static AppleFarmer getInstance() {
@@ -540,7 +545,16 @@ public class AppleFarmer extends ModuleStructure {
     private boolean isUsefulResource(Item item) {
         if (item == Items.BONE_MEAL && useBoneMeal.isValue()) return true;
         if (item == Items.OAK_SAPLING || item == Items.DARK_OAK_SAPLING || item == Items.PALE_OAK_SAPLING) return true;
+        if (takeTools.isValue() && item instanceof AxeItem && !hasToolInInventory(AxeItem.class)) return true;
+        if (takeTools.isValue() && item instanceof ShearsItem && !hasToolInInventory(ShearsItem.class)) return true;
         return neededFromChest != null && item == neededFromChest;
+    }
+
+    private boolean hasToolInInventory(Class<? extends Item> toolType) {
+        for (int i = 0; i < mc.player.getInventory().size(); i++) {
+            if (toolType.isInstance(mc.player.getInventory().getStack(i).getItem())) return true;
+        }
+        return false;
     }
 
     private BlockHitResult raycastActive(double reach) {
