@@ -39,6 +39,7 @@ public class HudManager {
         register(new ArmorHud());
         register(new OffHand());
         register(new Hotbar());
+        register(new EnchantsHud());
         register(new MediaPlayer());
         register(new Keystrokes());
         register(new CoolDowns());

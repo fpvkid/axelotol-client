@@ -35,6 +35,7 @@ public class Hud extends ModuleStructure {
                     "StatusBar",
                     "OffHand",
                     "ArmorHud",
+                    "Зачарования",
                     "Keystrokes",
                     "Party",
                     "Compass",
@@ -53,6 +54,7 @@ public class Hud extends ModuleStructure {
                     "StatusBar",
                     "OffHand",
                     "ArmorHud",
+                    "Зачарования",
                     "Keystrokes",
                     "Party");
 

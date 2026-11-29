@@ -515,6 +515,7 @@ final class LangSettings {
         t("Закат", "Захід", "Sunset", "Zachód");
         t("Заливка", "Заливка", "Fill", "Wypełnienie");
         t("Зачарования", "Зачарування", "Enchants", "Zaklęcia");
+        t("Нет зачарований", "Немає зачарувань", "No enchantments", "Brak zaklęć");
         t("Звезда", "Зірка", "Star", "Gwiazda");
         t("Звезда 2", "Зірка 2", "Star 2", "Gwiazda 2");
     }
