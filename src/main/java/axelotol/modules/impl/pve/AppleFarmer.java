@@ -60,7 +60,7 @@ public class AppleFarmer extends ModuleStructure {
     }
 
     private static final long TREE_SCAN_INTERVAL_MS = 500L;
-    private static final int TREE_SCAN_BLOCK_BUDGET = 1200;
+    private static final int TREE_SCAN_BLOCK_BUDGET = 2400;
     private static final int TREE_SCAN_RAYCAST_BUDGET = 12;
     private static final int TREE_SCAN_VERTICAL_RANGE = 24;
 
@@ -834,10 +834,9 @@ public class AppleFarmer extends ModuleStructure {
         int checked = 0;
         while (treeScanCursor < totalBlocks && checked++ < TREE_SCAN_BLOCK_BUDGET) {
             int index = treeScanCursor++;
-            int dx = index / (width * TREE_SCAN_VERTICAL_RANGE) - treeScanRadius;
-            int dy = index / width % TREE_SCAN_VERTICAL_RANGE - 3;
-            int dz = index % width - treeScanRadius;
-            BlockPos pos = treeScanCenter.add(dx, dy, dz);
+            int horizontalIndex = index / TREE_SCAN_VERTICAL_RANGE;
+            int verticalOffset = index % TREE_SCAN_VERTICAL_RANGE - 3;
+            BlockPos pos = treeScanPosition(horizontalIndex, verticalOffset);
             if (ignoredUntil.containsKey(pos)) continue;
 
             Block block = mc.world.getBlockState(pos).getBlock();
@@ -901,6 +900,35 @@ public class AppleFarmer extends ModuleStructure {
             return bestAnyTreeBlock;
         }
         return null;
+    }
+
+    private BlockPos treeScanPosition(int horizontalIndex, int verticalOffset) {
+        if (horizontalIndex == 0) {
+            return treeScanCenter.add(0, verticalOffset, 0);
+        }
+
+        int ring = (int) Math.ceil((Math.sqrt(horizontalIndex + 1.0) - 1.0) / 2.0);
+        int ringStart = (2 * ring - 1) * (2 * ring - 1);
+        int offset = horizontalIndex - ringStart;
+        int x;
+        int z;
+        if (offset < 2 * ring + 1) {
+            x = -ring + offset;
+            z = -ring;
+        } else if (offset < 4 * ring + 1) {
+            offset -= 2 * ring + 1;
+            x = ring;
+            z = -ring + 1 + offset;
+        } else if (offset < 6 * ring + 1) {
+            offset -= 4 * ring + 1;
+            x = ring - 1 - offset;
+            z = ring;
+        } else {
+            offset -= 6 * ring + 1;
+            x = -ring;
+            z = ring - 1 - offset;
+        }
+        return treeScanCenter.add(x, verticalOffset, z);
     }
 
     private boolean isCurrentScanTarget(Block block) {
