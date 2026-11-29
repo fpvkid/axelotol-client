@@ -1215,9 +1215,9 @@ public class ClickGui extends Screen implements IMinecraft {
     }
 
     private void renderHeader(float mouseX, float mouseY, int alpha, GuiLayout g) {
-        float mark = g.scaled(39.6f);
+        float mark = g.scaled(36f);
         float brandX = windowX + g.pad + g.scaled(3f);
-        Brand.mark(brandX, windowY + (g.headerH - mark) * 0.5f, mark, alpha / 255f);
+        Brand.mark(brandX, windowY + g.scaled(2f), mark, alpha / 255f);
         Ui.boldRow(Brand.WORDMARK, brandX + mark + g.scaled(5.5f), windowY, g.headerH, g.scaled(10.5f), UiTheme.text(alpha));
         renderViewTabs(mouseX, mouseY, (int) (alpha * (1f - 0.45f * focusDim.get())), g);
 
