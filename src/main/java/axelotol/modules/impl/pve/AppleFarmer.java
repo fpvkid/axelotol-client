@@ -99,7 +99,6 @@ public class AppleFarmer extends ModuleStructure {
     private final StopWatch repathTimer = new StopWatch();
     private final StopWatch targetStuckTimer = new StopWatch();
     private final StopWatch treeScanTimer = new StopWatch();
-    private final StopWatch dirtPlacementTimer = new StopWatch();
     private final StopWatch dropStuckTimer = new StopWatch();
     private final StopWatch chestStuckTimer = new StopWatch();
     private final StopWatch notifyTimer = new StopWatch();
@@ -120,7 +119,6 @@ public class AppleFarmer extends ModuleStructure {
     private BlockPos bestVisibleLeaves;
     private BlockPos bestVisibleLog;
     private BlockPos bestAnyTreeBlock;
-    private BlockPos dirtPlacementTarget;
     private double bestLeavesScore;
     private double bestLogScore;
     private double bestAnyTreeDistance;
@@ -161,8 +159,6 @@ public class AppleFarmer extends ModuleStructure {
         targetStuckTimer.reset();
         resetTreeScan();
         treeScanTimer.setMs(TREE_SCAN_INTERVAL_MS);
-        dirtPlacementTarget = null;
-        dirtPlacementTimer.setMs(500L);
         dropStuckTimer.reset();
         chestStuckTimer.reset();
     }
@@ -183,7 +179,6 @@ public class AppleFarmer extends ModuleStructure {
         ignoredDrops.clear();
         checkedChests.clear();
         resetTreeScan();
-        dirtPlacementTarget = null;
         if (AngleConnection.INSTANCE.isControlledBy(this)) {
             AngleConnection.INSTANCE.release(this);
         }
@@ -253,6 +248,8 @@ public class AppleFarmer extends ModuleStructure {
                 aimPoint = spot;
                 PveBypass.rotateTo(aimPoint, profile, this);
             }
+        } else if (treeScanInProgress && aimPoint != null) {
+            PveBypass.rotateTo(aimPoint, profile, this);
         } else if (placeTarget != null) {
             Vec3d spot = placeTarget.equals(farmSpot)
                     ? BlockInteractionHelper.findVisibleSpot(placeTarget)
@@ -338,8 +335,14 @@ public class AppleFarmer extends ModuleStructure {
             }
         }
 
-        // 1. Подбор выпавших ресурсов
-        if (pickupDrops.isValue()) {
+        // Не прерываем цикл рубки ради подбора дропа.
+        boolean harvestingTree = breakTarget != null || treeScanInProgress;
+        if ((harvestingTree || !pickupDrops.isValue()) && dropTarget != null) {
+            dropTarget = null;
+            lastDropDistanceSq = Double.MAX_VALUE;
+            movement.halt();
+        }
+        if (pickupDrops.isValue() && !harvestingTree) {
             if (dropTarget != null && !dropTarget.isAlive()) {
                 dropTarget = null;
                 lastDropDistanceSq = Double.MAX_VALUE;
@@ -359,7 +362,7 @@ public class AppleFarmer extends ModuleStructure {
                 movement.halt();
             }
             if (dropTarget == null) {
-                dropTarget = findNearestDrop(rad, null);
+                dropTarget = findNearestDrop(rad);
                 dropStuckTimer.reset();
                 if (dropTarget != null) {
                     lastDropDistanceSq = mc.player.squaredDistanceTo(dropTarget);
@@ -398,10 +401,6 @@ public class AppleFarmer extends ModuleStructure {
                 }
                 return;
             }
-        } else {
-            dropTarget = null;
-            lastDropDistanceSq = Double.MAX_VALUE;
-            movement.halt();
         }
 
         // 2. Срубаем листву и ствол дерева — строго только тот блок, на который реально смотрим!
@@ -423,6 +422,7 @@ public class AppleFarmer extends ModuleStructure {
             breakTarget = findNextTreeBlockByAngle(rad);
             if (!treeScanInProgress && breakTarget == null) {
                 treeScanTimer.reset();
+                farmSpot = null;
             }
             if (breakTarget != null) {
                 targetStuckTimer.reset();
@@ -551,69 +551,9 @@ public class AppleFarmer extends ModuleStructure {
 
         BlockPos soil = resolvePlantSoil(rad);
         if (soil == null) {
-            if (dirtPlacementTarget != null
-                    && (!mc.world.getBlockState(dirtPlacementTarget).isAir()
-                    || !AStarPathfinder.isStandable(dirtPlacementTarget))) {
-                dirtPlacementTarget = null;
-            }
-            if (dirtPlacementTarget == null && dirtPlacementTimer.finished(500L)) {
-                dirtPlacementTimer.reset();
-                dirtPlacementTarget = resolveDirtPlacement(rad);
-            }
-            BlockPos dirtPos = dirtPlacementTarget;
-            if (dirtPos == null) {
-                placeTarget = null;
-                movement.halt();
-                warnMissing("свободного места для земли");
-                return;
-            }
-            if (!hasItemAnywhere(Items.DIRT)) {
-                dropTarget = findNearestDrop(rad, Items.DIRT);
-                if (dropTarget != null) {
-                    lastDropDistanceSq = mc.player.squaredDistanceTo(dropTarget);
-                    dropStuckTimer.reset();
-                    movement.halt();
-                    return;
-                }
-                if (tryStartChestRestock(Items.DIRT, rad)) return;
-                placeTarget = null;
-                warnMissing("земли для посадки");
-                movement.halt();
-                return;
-            }
-
-            farmSpot = dirtPos.up();
-            BlockPos support = dirtPos.down();
-            if (!support.equals(placeTarget)) {
-                movement.halt();
-            }
-            placeTarget = support;
-            Vec3d topSpot = findTopSpotIfVisible(support);
-            if (topSpot == null || mc.player.getEyePos().squaredDistanceTo(topSpot) > profile.reach * profile.reach) {
-                if (!movement.isActive() || repathTimer.finished(800L)) {
-                    repathTimer.reset();
-                    List<BlockPos> stands = AStarPathfinder.resolveStandPositions(dirtPos);
-                    BlockPos stand = stands.stream().filter(pos -> !pos.equals(dirtPos)).findFirst().orElse(null);
-                    if (stand == null) {
-                        dirtPlacementTarget = null;
-                        placeTarget = null;
-                        movement.halt();
-                        return;
-                    }
-                    movement.navigateTo(stand);
-                }
-                movement.tick(profile.reach - 0.7);
-                return;
-            }
+            placeTarget = null;
             movement.halt();
-            BlockHitResult hit = raycastToTarget(support, profile.reach);
-            if (hit == null) return;
-            if (actionTimer.finished(nextDelayMs) && selectItemSafe(Items.DIRT, profile)) {
-                actionTimer.reset();
-                nextDelayMs = profile.nextDelayMs();
-                mc.interactionManager.interactBlock(mc.player, Hand.MAIN_HAND, hit);
-                mc.player.swingHand(Hand.MAIN_HAND);
-            }
+            warnMissing("подходящей земли/дёрна для посадки");
             return;
         }
         farmSpot = soil.up();
@@ -742,14 +682,12 @@ public class AppleFarmer extends ModuleStructure {
         return hit.getType() == HitResult.Type.MISS;
     }
 
-    private ItemEntity findNearestDrop(int rad, Item requiredItem) {
+    private ItemEntity findNearestDrop(int rad) {
         List<ItemEntity> items = mc.world.getEntitiesByClass(
                 ItemEntity.class,
                 mc.player.getBoundingBox().expand(rad),
                 e -> e.isAlive() && !ignoredDrops.containsKey(e.getId())
-                        && (requiredItem == null
-                        ? isWantedDrop(e.getStack().getItem())
-                        : e.getStack().getItem() == requiredItem)
+                        && isWantedDrop(e.getStack().getItem())
         );
         Comparator<ItemEntity> nearest = Comparator.comparingDouble(e -> mc.player.squaredDistanceTo(e));
         ItemEntity visible = items.stream()
@@ -959,43 +897,11 @@ public class AppleFarmer extends ModuleStructure {
             for (int dy = -2; dy <= 2; dy++) {
                 for (int dz = -scan; dz <= scan; dz++) {
                     BlockPos saplingPos = origin.add(dx, dy, dz);
-                    if (!canPlantAt(saplingPos)) continue;
+                    if (saplingPos.equals(origin) || !canPlantAt(saplingPos)) continue;
                     double d = origin.getSquaredDistance(saplingPos);
                     if (d < bestDist) {
                         bestDist = d;
                         best = saplingPos.down();
-                    }
-                }
-            }
-        }
-        return best;
-    }
-
-    private BlockPos resolveDirtPlacement(int rad) {
-        BlockPos origin = mc.player.getBlockPos();
-        BlockPos best = null;
-        double bestDist = Double.MAX_VALUE;
-        int scan = Math.min(rad, 8);
-        for (int dx = -scan; dx <= scan; dx++) {
-            for (int dy = -2; dy <= 2; dy++) {
-                for (int dz = -scan; dz <= scan; dz++) {
-                    BlockPos pos = origin.add(dx, dy, dz);
-                    if (origin.getSquaredDistance(pos) <= 1.5
-                            || !mc.world.getBlockState(pos).isAir()
-                            || !AStarPathfinder.isStandable(pos)) continue;
-                    boolean clearForTree = true;
-                    for (int y = 1; y <= 6; y++) {
-                        if (!mc.world.getBlockState(pos.up(y)).isAir()) {
-                            clearForTree = false;
-                            break;
-                        }
-                    }
-                    if (!clearForTree) continue;
-
-                    double distance = origin.getSquaredDistance(pos);
-                    if (distance < bestDist) {
-                        bestDist = distance;
-                        best = pos;
                     }
                 }
             }
