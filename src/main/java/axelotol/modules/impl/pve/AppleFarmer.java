@@ -387,6 +387,14 @@ public class AppleFarmer extends ModuleStructure {
             } else {
                 releaseAttack();
                 mc.interactionManager.cancelBlockBreaking();
+                double dx = (breakTarget.getX() + 0.5) - mc.player.getX();
+                double dz = (breakTarget.getZ() + 0.5) - mc.player.getZ();
+                // Если уже стоим под блоком, но он слишком высоко по Y -> сразу пропускаем без ожидания!
+                if ((dx * dx + dz * dz) <= 2.25 && breakTarget.getY() > mc.player.getBlockY() + 3) {
+                    ignoredUntil.put(breakTarget, now + 15_000L);
+                    breakTarget = null;
+                    return;
+                }
                 if (!movement.isActive() || repathTimer.finished(850L)) {
                     repathTimer.reset();
                     List<BlockPos> stands = AStarPathfinder.resolveStandPositions(breakTarget);
@@ -676,7 +684,7 @@ public class AppleFarmer extends ModuleStructure {
 
     private BlockPos findNextTreeBlockByAngle(int rad, PveBypass.Profile profile) {
         BlockPos center = farmSpot != null ? farmSpot : mc.player.getBlockPos();
-        int maxReachY = mc.player.getBlockY() + (int) Math.floor(1.6 + profile.reach);
+        int maxReachY = mc.player.getBlockY() + 4;
         Angle cam = MathAngle.cameraAngle();
 
         BlockPos bestVisibleLeaves = null;
