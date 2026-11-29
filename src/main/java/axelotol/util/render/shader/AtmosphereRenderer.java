@@ -1,0 +1,172 @@
+package axelotol.util.render.shader;
+
+import com.mojang.blaze3d.systems.CommandEncoder;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.textures.GpuTexture;
+import com.mojang.blaze3d.textures.GpuTextureView;
+import com.mojang.blaze3d.textures.TextureFormat;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gl.Framebuffer;
+import axelotol.util.render.pipeline.AtmospherePipeline;
+import axelotol.util.render.Render3D;
+
+public class AtmosphereRenderer {
+    private static final AtmosphereRenderer INSTANCE = new AtmosphereRenderer();
+    private static final long START = System.nanoTime();
+
+    final MinecraftClient client = MinecraftClient.getInstance();
+    AtmospherePipeline pipeline;
+    GpuTexture sceneTexture;
+    GpuTextureView sceneView;
+    GpuTexture depthTexture;
+    GpuTextureView depthView;
+    int width;
+    int height;
+    float smoothedSpeed;
+    long lastSpeedNanos;
+
+    final org.joml.Vector3f forwardScratch = new org.joml.Vector3f();
+    final org.joml.Vector3f rightScratch = new org.joml.Vector3f();
+    final org.joml.Vector3f upScratch = new org.joml.Vector3f();
+
+    public static AtmosphereRenderer getInstance() {
+        return INSTANCE;
+    }
+
+    public void render(int tint, float strength, float blur, float shaderStyle, float presetStyle, float speed, int effectFlags) {
+        var submersion = client.gameRenderer.getCamera().getSubmersionType();
+        if (submersion == net.minecraft.block.enums.CameraSubmersionType.WATER
+                || submersion == net.minecraft.block.enums.CameraSubmersionType.LAVA
+                || submersion == net.minecraft.block.enums.CameraSubmersionType.POWDER_SNOW) shaderStyle = -1f;
+
+        float playerSpeed = 0.0F;
+        float playerHealth = 20.0F;
+        if (client.player != null) {
+            if ((effectFlags & 1) != 0) {
+                net.minecraft.util.math.Vec3d velocity = client.player.getVelocity();
+                float vel = (float) Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
+                if (client.player.isGliding()) {
+                    vel = (float) velocity.length() * 2.5F;
+                }
+                playerSpeed = smoothSpeed(vel);
+            } else {
+                smoothedSpeed = 0f;
+                lastSpeedNanos = 0L;
+            }
+            if ((effectFlags & 2) != 0) {
+                playerHealth = client.player.getHealth() + client.player.getAbsorptionAmount();
+            }
+        } else {
+            playerSpeed = 0.0F;
+            smoothedSpeed = 0f;
+            lastSpeedNanos = 0L;
+        }
+
+        int activeFlags = effectFlags;
+        if ((activeFlags & 1) != 0 && playerSpeed <= 0.17f) {
+            activeFlags &= ~1;
+        }
+        if ((activeFlags & 2) != 0 && playerHealth > 6.5f) {
+            activeFlags &= ~2;
+        }
+        boolean hasSky = shaderStyle >= 0f && strength > 0f;
+        if (!hasSky && activeFlags == 0) return;
+
+        Framebuffer framebuffer = client.getFramebuffer();
+        if (framebuffer == null || framebuffer.getColorAttachment() == null || framebuffer.getDepthAttachmentView() == null) return;
+        ensure(framebuffer.getColorAttachment().getWidth(0), framebuffer.getColorAttachment().getHeight(0));
+        CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
+        if (activeFlags != 0) encoder.copyTextureToTexture(
+                framebuffer.getColorAttachment(),
+                sceneTexture,
+                0, 0, 0, 0, 0,
+                width, height
+        );
+        if (hasSky) {
+            encoder.copyTextureToTexture(framebuffer.getDepthAttachment(), depthTexture, 0, 0, 0, 0, 0, width, height);
+        }
+        float time = (System.nanoTime() - START) / 1_000_000_000.0F;
+        org.joml.Quaternionf rot = client.gameRenderer.getCamera().getRotation();
+        org.joml.Vector3f forward = rot.transform(forwardScratch.set(0.0F, 0.0F, -1.0F));
+        org.joml.Vector3f right = rot.transform(rightScratch.set(1.0F, 0.0F, 0.0F));
+        org.joml.Vector3f up = rot.transform(upScratch.set(0.0F, 1.0F, 0.0F));
+        float projectionScale = Math.abs(Render3D.lastProjMat.m11());
+        float fov = projectionScale > 0.001F
+                ? 2.0F * (float) Math.atan(1.0F / projectionScale)
+                : (float) Math.toRadians(client.options.getFov().getValue());
+        pipeline.render(
+                framebuffer.getColorAttachmentView(),
+                sceneView,
+                depthView,
+                width,
+                height,
+                time,
+                blur,
+                tint,
+                strength,
+                shaderStyle,
+                presetStyle,
+                speed,
+                forward,
+                right,
+                up,
+                fov,
+                playerSpeed,
+                playerHealth,
+                activeFlags
+        );
+    }
+
+    private float smoothSpeed(float target) {
+        long now = System.nanoTime();
+        float delta = lastSpeedNanos == 0L ? 0.05F : Math.min(0.25F, (now - lastSpeedNanos) / 1_000_000_000.0F);
+        lastSpeedNanos = now;
+        float rate = 1.0F - (float) Math.exp(-delta * 6.0F);
+        smoothedSpeed += (target - smoothedSpeed) * rate;
+        if (smoothedSpeed < 0.0005F) {
+            smoothedSpeed = 0.0F;
+        }
+        return smoothedSpeed;
+    }
+
+    private void ensure(int targetWidth, int targetHeight) {
+        if (sceneTexture != null && width == targetWidth && height == targetHeight) return;
+        invalidate();
+        width = targetWidth;
+        height = targetHeight;
+        sceneTexture = RenderSystem.getDevice().createTexture(
+                () -> "axelotol:atmosphere_scene",
+                GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
+                TextureFormat.RGBA8,
+                width,
+                height,
+                1,
+                1
+        );
+        sceneView = RenderSystem.getDevice().createTextureView(sceneTexture);
+        depthTexture = RenderSystem.getDevice().createTexture(
+                () -> "axelotol:atmosphere_depth",
+                GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
+                TextureFormat.DEPTH32, width, height, 1, 1
+        );
+        depthView = RenderSystem.getDevice().createTextureView(depthTexture);
+        pipeline = new AtmospherePipeline();
+    }
+
+    public void invalidate() {
+        if (sceneView != null) sceneView.close();
+        if (sceneTexture != null) sceneTexture.close();
+        if (depthView != null) depthView.close();
+        if (depthTexture != null) depthTexture.close();
+        if (pipeline != null) pipeline.close();
+        sceneView = null;
+        sceneTexture = null;
+        depthView = null;
+        depthTexture = null;
+        pipeline = null;
+        width = 0;
+        height = 0;
+        smoothedSpeed = 0f;
+        lastSpeedNanos = 0L;
+    }
+}

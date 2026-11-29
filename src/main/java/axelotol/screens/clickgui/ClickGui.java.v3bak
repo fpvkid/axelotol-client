@@ -1,0 +1,807 @@
+package axelotol.screens.clickgui;
+
+import net.minecraft.client.gui.Click;
+import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.input.CharInput;
+import net.minecraft.client.input.KeyInput;
+import net.minecraft.client.render.RenderTickCounter;
+import net.minecraft.text.Text;
+import org.lwjgl.glfw.GLFW;
+import axelotol.AxelotolClient;
+import axelotol.modules.module.ModuleStructure;
+import axelotol.modules.module.category.ModuleCategory;
+import axelotol.screens.clickgui.impl.v2.ModuleCard;
+import axelotol.screens.clickgui.impl.v2.Smooth;
+import axelotol.util.ColorUtil;
+import axelotol.util.IMinecraft;
+import axelotol.util.animations.Direction;
+import axelotol.util.animations.GuiAnimation;
+import axelotol.util.config.impl.bind.GuiConfig;
+import axelotol.util.interfaces.AbstractSettingComponent;
+import axelotol.util.render.Render2D;
+import axelotol.util.render.font.Fonts;
+import axelotol.util.render.shader.Scissor;
+import axelotol.util.theme.Palette;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * ClickGui v3 — экран настроек с перетаскиваемыми окнами-категориями.
+ *
+ * Поведение модулей:
+ *   • ЛКМ                — включить / выключить;
+ *   • Shift + ЛКМ        — добавить / убрать из избранного (звезда, всегда наверху);
+ *   • ПКМ                — раскрыть настройки под модулем (аккордеон);
+ *   • СКМ                — назначить клавишу-бинд;
+ *   • наведение          — всплывающая подсказка с описанием.
+ *
+ * Комфорт и детализация:
+ *   • правый Shift (бинд) открывает И закрывает GUI в любом состоянии игры;
+ *   • при закрытии корректно отдаём управление игре (курсор не залипает);
+ *   • позиции окон, прокрутка и избранное сохраняются между сессиями (ClickGui.json);
+ *   • фильтры «только избранные» и «только включённые» прямо в шапке;
+ *   • набор текста сразу фокусирует поиск; пока поле активно — игрок не двигается.
+ *
+ * Стиль полностью заимствован у HUD через Palette (frosted-glass, акцентный
+ * градиент, скругления), сам HUD при этом не меняется.
+ */
+public class ClickGui extends Screen implements IMinecraft {
+
+    private static final int FIXED_GUI_SCALE = 2;
+
+    private static final ModuleCategory[] CATEGORIES = {
+            ModuleCategory.COMBAT, ModuleCategory.MOVEMENT, ModuleCategory.RENDER,
+            ModuleCategory.PLAYER, ModuleCategory.MISC, ModuleCategory.THEME
+    };
+    private static final String[] CAT_NAMES = {
+            "Combat", "Movement", "Render", "Player", "Misc", "Theme"
+    };
+    private static final String[] CAT_ICONS = {"a", "b", "c", "d", "e", "f"};
+
+    private static final float WIN_W      = 124f;
+    private static final float HEADER_H   = 19f;
+    private static final float BODY_TOP   = 5f;
+    private static final float BODY_BOT   = 6f;
+    private static final float BODY_H_MAX = 250f;
+    private static final float CARD_GAP   = 4f;
+    private static final float WIN_GAP    = 10f;
+
+    public static ClickGui INSTANCE = new ClickGui();
+
+    private static float radius()     { return Math.min(8f, Palette.cornerSize() + 2.5f); }
+    private static float headRadius() { return Math.min(8f, Palette.cornerSize() + 2.5f); }
+
+    private final Map<ModuleStructure, ModuleCard> cards = new LinkedHashMap<>();
+    private final Map<ModuleCategory, CategoryWindow> windows = new LinkedHashMap<>();
+
+    private final Map<ModuleCategory, List<ModuleCard>> visibleByCat = new LinkedHashMap<>();
+    private String visibleCacheKey = null;
+
+    private final GuiAnimation openAnim = new GuiAnimation();
+    private boolean closing;
+    private boolean finalized;
+
+    // Поиск
+    private String search = "";
+    private boolean searchActive = false;
+    private float caretBlinkStart;
+
+    // Фильтры
+    private boolean onlyFavorites = false;
+    private boolean onlyEnabled = false;
+
+    // Драг окон
+    private CategoryWindow dragging;
+    private float dragOffX, dragOffY;
+
+    // Бинд
+    private ModuleCard bindingCard;
+
+    // Тултип
+    private String tooltipText;
+    private float tooltipX, tooltipY;
+    private final Smooth tooltipAlpha = new Smooth(0f, 16f);
+
+    private float lastMouseX, lastMouseY;
+    private float lastDelta;
+    private long lastUpdate = System.currentTimeMillis();
+
+    public ClickGui() {
+        super(Text.of("MenuScreen"));
+        for (ModuleCategory cat : CATEGORIES) windows.put(cat, new CategoryWindow());
+    }
+
+    public boolean isClosing()      { return closing; }
+    public boolean isSearchActive() { return searchActive; }
+    public boolean isBinding()      { return bindingCard != null; }
+    public boolean isFinalized()    { return finalized; }
+
+    private static final class CategoryWindow {
+        float x, y;
+        final Smooth scroll = new Smooth(0f, 11f);
+        float scrollMax = 0f;
+        float bodyH = 0f;
+        boolean placed = false;
+        float height() { return HEADER_H + BODY_TOP + bodyH + BODY_BOT; }
+    }
+
+    // =====================================================================
+    //  Жизненный цикл
+    // =====================================================================
+
+    @Override
+    protected void init() {
+        super.init();
+        closing = false;
+        finalized = false;
+        openAnim.setMs(220).setValue(1.0).setDirection(Direction.FORWARDS).reset();
+
+        long handle = mc.getWindow().getHandle();
+        GLFW.glfwSetCursorPos(handle, mc.getWindow().getWidth() / 2.0, mc.getWindow().getHeight() / 2.0);
+
+        rebuildCards();
+        restoreLayout();
+    }
+
+    /** Открыть GUI поверх любого экрана (инвентарь, чат и т.д.). */
+    public void openGui() {
+        closing = false;
+        finalized = false;
+        openAnim.setMs(220).setValue(1.0).setDirection(Direction.FORWARDS).reset();
+        mc.setScreen(this);
+    }
+
+    private void rebuildCards() {
+        try {
+            var repo = AxelotolClient.getInstance().getCore().getModuleRepository();
+            if (repo == null) return;
+            cards.clear();
+            GuiConfig cfg = GuiConfig.getInstance();
+            for (ModuleStructure m : repo.modules()) {
+                // Синхронизируем избранное из сохранённого конфига.
+                m.setFavorite(cfg.isFavorite(m.getName()));
+                cards.put(m, new ModuleCard(m));
+            }
+            invalidateVisibleCache();
+        } catch (Exception ignored) {}
+    }
+
+    /** Восстанавливаем позиции и прокрутку окон; недостающие расставляем по центру. */
+    private void restoreLayout() {
+        int vw = mc.getWindow().getWidth() / FIXED_GUI_SCALE;
+        int vh = mc.getWindow().getHeight() / FIXED_GUI_SCALE;
+        GuiConfig cfg = GuiConfig.getInstance();
+
+        float totalW = CATEGORIES.length * WIN_W + (CATEGORIES.length - 1) * WIN_GAP;
+        float startX = Math.max(8f, (vw - totalW) / 2f);
+        float startY = Math.max(24f, vh * 0.20f);
+
+        for (int i = 0; i < CATEGORIES.length; i++) {
+            CategoryWindow w = windows.get(CATEGORIES[i]);
+            GuiConfig.WindowState s = cfg.window(CATEGORIES[i].name());
+            if (s.hasPos) {
+                w.x = clamp(s.x, 2f, vw - WIN_W - 2f);
+                w.y = clamp(s.y, 2f, vh - HEADER_H - 2f);
+                w.scroll.snap(Math.max(0f, s.scroll));
+            } else {
+                w.x = startX + i * (WIN_W + WIN_GAP);
+                w.y = startY;
+            }
+            w.placed = true;
+        }
+    }
+
+    private void persistLayout() {
+        GuiConfig cfg = GuiConfig.getInstance();
+        for (ModuleCategory cat : CATEGORIES) {
+            CategoryWindow w = windows.get(cat);
+            cfg.putWindow(cat.name(), w.x, w.y, w.scroll.target());
+        }
+        cfg.setShowOnlyEnabled(onlyEnabled);
+        cfg.save();
+    }
+
+    // =====================================================================
+    //  Кэш видимых карточек (поиск + фильтры + избранное наверх)
+    // =====================================================================
+
+    private void invalidateVisibleCache() { visibleCacheKey = null; visibleByCat.clear(); }
+
+    private String normalizedSearch() { return search.trim().toLowerCase(); }
+
+    private String cacheKey() {
+        return normalizedSearch() + "|" + onlyFavorites + "|" + onlyEnabled;
+    }
+
+    private List<ModuleCard> visibleCards(ModuleCategory cat) {
+        ensureVisibleCache();
+        return visibleByCat.getOrDefault(cat, List.of());
+    }
+
+    private void ensureVisibleCache() {
+        String key = cacheKey();
+        if (key.equals(visibleCacheKey) && !visibleByCat.isEmpty()) return;
+
+        visibleByCat.clear();
+        String q = normalizedSearch();
+        boolean hasSearch = !q.isEmpty();
+
+        Map<ModuleCategory, List<ModuleCard>> favs = new LinkedHashMap<>();
+        Map<ModuleCategory, List<ModuleCard>> rest = new LinkedHashMap<>();
+        for (ModuleCategory cat : CATEGORIES) { favs.put(cat, new ArrayList<>()); rest.put(cat, new ArrayList<>()); }
+
+        for (Map.Entry<ModuleStructure, ModuleCard> e : cards.entrySet()) {
+            ModuleStructure m = e.getKey();
+            ModuleCategory cat = m.getCategory();
+            if (favs.get(cat) == null) continue;
+
+            if (onlyEnabled && !m.isState()) continue;
+            if (onlyFavorites && !m.isFavorite()) continue;
+
+            if (hasSearch) {
+                String name = m.getName();
+                String desc = m.getDescription();
+                boolean matchName = name != null && name.toLowerCase().contains(q);
+                boolean matchDesc = desc != null && desc.toLowerCase().contains(q);
+                if (!matchName && !matchDesc) continue;
+            }
+
+            if (m.isFavorite()) favs.get(cat).add(e.getValue());
+            else rest.get(cat).add(e.getValue());
+        }
+
+        for (ModuleCategory cat : CATEGORIES) {
+            List<ModuleCard> merged = new ArrayList<>(favs.get(cat).size() + rest.get(cat).size());
+            merged.addAll(favs.get(cat));
+            merged.addAll(rest.get(cat));
+            visibleByCat.put(cat, merged);
+        }
+        visibleCacheKey = key;
+    }
+
+    // =====================================================================
+    //  Рендер
+    // =====================================================================
+
+    @Override
+    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+        lastMouseX = mouseX;
+        lastMouseY = mouseY;
+        lastDelta = delta;
+
+        // Когда анимация закрытия завершилась — корректно отдаём экран игре,
+        // чтобы Minecraft заново захватил курсор (без залипания).
+        if (closing && !finalized && openAnim.isFinished(Direction.BACKWARDS)) {
+            finalized = true;
+            bindingCard = null;
+            dragging = null;
+            if (mc.currentScreen == this) mc.setScreen(null);
+        }
+    }
+
+    public void renderOverlay(DrawContext context, RenderTickCounter tickCounter) {
+        if (mc.getWindow() == null) return;
+
+        long now = System.currentTimeMillis();
+        float dt = Math.min(0.1f, (now - lastUpdate) / 1000f);
+        lastUpdate = now;
+
+        float anim = openAnim.getOutput().floatValue();
+        if (anim <= 0.001f && !closing) return;
+
+        int guiScale = mc.getWindow().calculateScaleFactor(mc.options.getGuiScale().getValue(), mc.forcesUnicodeFont());
+        float scale = (float) FIXED_GUI_SCALE / guiScale;
+        float mx = lastMouseX / scale;
+        float my = lastMouseY / scale;
+
+        context.createNewRootLayer();
+
+        int dim = (int) (130 * anim);
+        if (dim > 0) Render2D.rect(0, 0, 5000, 5000, ColorUtil.applyAlpha(0xFF000000, dim), 0);
+
+        context.getMatrices().pushMatrix();
+        context.getMatrices().scale(scale, scale);
+
+        int vw = mc.getWindow().getWidth() / FIXED_GUI_SCALE;
+        int vh = mc.getWindow().getHeight() / FIXED_GUI_SCALE;
+
+        if (dragging != null) {
+            dragging.x = clamp(mx - dragOffX, 2f, vw - WIN_W - 2f);
+            dragging.y = clamp(my - dragOffY, 2f, vh - HEADER_H - 2f);
+        }
+
+        tooltipText = null;
+
+        renderTopBar(context, vw, anim, mx, my);
+
+        for (int i = 0; i < CATEGORIES.length; i++) {
+            if (windows.get(CATEGORIES[i]) == dragging) continue;
+            renderWindow(context, CATEGORIES[i], CAT_NAMES[i], CAT_ICONS[i], anim, mx, my, dt, guiScale);
+        }
+        if (dragging != null) {
+            int idx = indexOf(dragging);
+            if (idx >= 0) renderWindow(context, CATEGORIES[idx], CAT_NAMES[idx], CAT_ICONS[idx], anim, mx, my, dt, guiScale);
+        }
+
+        tooltipAlpha.set(tooltipText != null ? 1f : 0f);
+        tooltipAlpha.update(dt);
+        if (tooltipAlpha.get() > 0.01f && tooltipText != null) {
+            renderTooltip(context, tooltipText, tooltipX, tooltipY, vw, anim * tooltipAlpha.get());
+        }
+
+        context.getMatrices().popMatrix();
+    }
+
+    private int indexOf(CategoryWindow w) {
+        for (int i = 0; i < CATEGORIES.length; i++) if (windows.get(CATEGORIES[i]) == w) return i;
+        return -1;
+    }
+
+    // ---- Верхняя плашка: имя клиента, фильтры, поиск ----
+    private static final float TOPBAR_W = 250f;
+    private static final float TOPBAR_H = 20f;
+    private static final float SEARCH_W = 96f;
+    private static final float FILTER_W = 15f;
+
+    private float topBarX(int vw) { return (vw - TOPBAR_W) / 2f; }
+    private float topBarY()       { return 12f; }
+
+    private float searchX(int vw) { return topBarX(vw) + TOPBAR_W - 8f - SEARCH_W; }
+    private float filterFavX(int vw) { return searchX(vw) - 5f - FILTER_W; }       // звезда
+    private float filterOnX(int vw)  { return filterFavX(vw) - 4f - FILTER_W; }    // включённые
+
+    private void renderTopBar(DrawContext ctx, int vw, float anim, float mx, float my) {
+        int alpha = (int) (255 * anim);
+        float x = topBarX(vw);
+        float y = topBarY() + (1f - anim) * -8f;
+
+        Palette.panel(x, y, TOPBAR_W, TOPBAR_H, alpha, radius());
+
+        float dot = 6f, dotX = x + 8f, dotY = y + (TOPBAR_H - dot) / 2f;
+        Palette.shapeGradient(dotX, dotY, dot, dot, Palette.accentGradient(alpha), dot / 2.4f);
+
+        float tx = dotX + dot + 6f;
+        Fonts.BOLD.draw(AxelotolClient.CLIENT_NAME, tx, y + (TOPBAR_H - 8f) / 2f - 0.5f, 8f, Palette.text(alpha));
+        float nw = Fonts.BOLD.getWidth(AxelotolClient.CLIENT_NAME, 8f);
+        Fonts.BOLD.draw("v" + AxelotolClient.VERSION, tx + nw + 4f, y + (TOPBAR_H - 8f) / 2f + 1f, 5f,
+                Palette.accentSoft((int) (alpha * 0.85f)));
+
+        float fh = 13f, fy = y + (TOPBAR_H - fh) / 2f;
+
+        // Фильтр «только включённые».
+        renderFilter(ctx, filterOnX(vw), fy, FILTER_W, fh, "E", onlyEnabled, alpha, mx, my,
+                "Показывать только включённые функции");
+        // Фильтр «только избранные».
+        renderFilter(ctx, filterFavX(vw), fy, FILTER_W, fh, "*", onlyFavorites, alpha, mx, my,
+                "Показывать только избранные функции");
+
+        renderSearch(ctx, searchX(vw), fy, SEARCH_W, fh, alpha, mx, my);
+    }
+
+    private void renderFilter(DrawContext ctx, float x, float y, float w, float h, String label,
+                              boolean on, int alpha, float mx, float my, String tip) {
+        boolean hover = inside(mx, my, x, y, w, h);
+        float rad = Math.min(h / 2f, radius());
+
+        int fill = on ? ColorUtil.applyAlpha(Palette.accent(), (int) (alpha * 0.22f))
+                : ColorUtil.applyAlpha(Palette.surface(), (int) (alpha * 0.9f));
+        Palette.shape(x, y, w, h, fill, rad);
+        int olA = (int) (alpha * (on ? 0.7f : (hover ? 0.45f : 0.25f)));
+        int ol = on ? ColorUtil.applyAlpha(Palette.accent(), olA) : ColorUtil.applyAlpha(Palette.outline(), olA);
+        Palette.shapeOutline(x, y, w, h, 0.6f, ol, rad);
+
+        float lw = Fonts.BOLD.getWidth(label, 6.5f);
+        int col = on ? Palette.accent(alpha) : Palette.textMuted((int) (alpha * 0.8f));
+        Fonts.BOLD.draw(label, x + (w - lw) / 2f, y + (h - 6.5f) / 2f, 6.5f, col);
+
+        if (hover) { tooltipText = tip; tooltipX = mx + 9f; tooltipY = my + 9f; }
+    }
+
+    private void renderSearch(DrawContext ctx, float x, float y, float w, float h, int alpha, float mx, float my) {
+        boolean hover = inside(mx, my, x, y, w, h);
+        float rad = Math.min(h / 2f, radius());
+
+        Palette.shape(x, y, w, h, ColorUtil.applyAlpha(Palette.surface(), (int) (alpha * 0.9f)), rad);
+        int olA = (int) (alpha * (searchActive ? 0.8f : (hover ? 0.45f : 0.25f)));
+        int ol = searchActive ? ColorUtil.applyAlpha(Palette.accent(), olA) : ColorUtil.applyAlpha(Palette.outline(), olA);
+        Palette.shapeOutline(x, y, w, h, 0.6f, ol, rad);
+
+        Fonts.GUI_ICONS.draw("S", x + 5, y + (h - 7f) / 2f, 7f, Palette.accentSoft(alpha));
+
+        String shown = search.isEmpty() ? "Поиск..." : search;
+        int col = search.isEmpty() ? Palette.textMuted((int) (alpha * 0.5f)) : Palette.text(alpha);
+        Fonts.BOLD.draw(shown, x + 14, y + (h - 6f) / 2f, 6f, col);
+
+        if (searchActive) {
+            long el = System.currentTimeMillis() - (long) caretBlinkStart;
+            if (el % 1000 < 500) {
+                float caretX = x + 14 + Fonts.BOLD.getWidth(search, 6f) + 0.5f;
+                Palette.shape(caretX, y + 3f, 0.6f, h - 6f, Palette.accent(alpha), 0f);
+            }
+        }
+    }
+
+    private void renderWindow(DrawContext ctx, ModuleCategory cat, String name, String icon,
+                              float anim, float mx, float my, float dt, int guiScale) {
+        CategoryWindow win = windows.get(cat);
+        int alpha = (int) (255 * anim);
+
+        List<ModuleCard> list = visibleCards(cat);
+        win.scroll.update(dt);
+
+        float wx = win.x;
+        float wy = win.y + (1f - anim) * -6f;
+
+        float listX = wx, listW = WIN_W;
+        float listY = wy + HEADER_H + BODY_TOP;
+        float bodyH = Math.min(BODY_H_MAX, measureContent(list));
+        win.bodyH = bodyH;
+
+        float total = 0f;
+        for (ModuleCard c : list) {
+            boolean hovered = inside(mx, my, listX, listY + total - win.scroll.get(), listW, ModuleCard.COLLAPSED_H)
+                    && my >= listY && my <= listY + bodyH;
+            c.update(dt, hovered);
+            total += c.currentHeight() + CARD_GAP;
+
+            if (hovered && !c.isExpanded()) {
+                String d = c.module().getDescription();
+                if (d != null && !d.isBlank()) { tooltipText = d; tooltipX = mx + 9f; tooltipY = my + 9f; }
+            }
+        }
+        float sMax = Math.max(0, total - bodyH);
+        win.scrollMax = sMax;
+        win.scroll.set(clamp(win.scroll.target(), 0, sMax));
+
+        float winH = HEADER_H + BODY_TOP + bodyH + BODY_BOT;
+
+        Palette.panel(wx, wy, WIN_W, winH, alpha, radius());
+
+        boolean headHover = inside(mx, my, wx, wy, WIN_W, HEADER_H);
+        Palette.shapeGradient(wx, wy, WIN_W, HEADER_H,
+                new int[]{
+                        ColorUtil.applyAlpha(Palette.accent(), (int) (alpha * (headHover ? 0.20f : 0.13f))),
+                        ColorUtil.applyAlpha(Palette.accentSoft(), (int) (alpha * (headHover ? 0.14f : 0.08f))),
+                        ColorUtil.applyAlpha(Palette.accentSoft(), (int) (alpha * 0.04f)),
+                        ColorUtil.applyAlpha(Palette.accent(), (int) (alpha * 0.06f))
+                },
+                headRadius(), headRadius(), 0f, 0f);
+
+        Fonts.CATEGORY_ICONS.draw(icon, wx + 7, wy + (HEADER_H - 9) / 2f, 9f, Palette.accent(alpha));
+        Fonts.BOLD.draw(name, wx + 19, wy + (HEADER_H - 7) / 2f + 0.2f, 7.5f, Palette.text(alpha));
+
+        String cnt = String.valueOf(list.size());
+        float cw = Fonts.BOLD.getWidth(cnt, 6f);
+        Fonts.BOLD.draw(cnt, wx + WIN_W - cw - 7, wy + (HEADER_H - 6) / 2f + 0.3f, 6f,
+                Palette.textMuted((int) (alpha * 0.65f)));
+
+        Palette.divider(wx + 6, wy + HEADER_H - 0.5f, WIN_W - 12, 0.5f, (int) (alpha * 0.8f));
+
+        Scissor.enable(listX, listY, listW, bodyH, guiScale);
+
+        if (list.isEmpty()) {
+            String msg = (onlyFavorites && search.isEmpty()) ? "Нет избранного"
+                    : (search.isEmpty() ? "Пусто" : "Не найдено");
+            float tw = Fonts.BOLD.getWidth(msg, 6f);
+            Fonts.BOLD.draw(msg, listX + (listW - tw) / 2f, listY + bodyH / 2f - 4, 6f,
+                    Palette.textMuted((int) (alpha * 0.5f)));
+        }
+
+        float cy = listY - win.scroll.get();
+        for (ModuleCard c : list) {
+            float ch = c.currentHeight();
+            if (cy + ch >= listY - 12 && cy <= listY + bodyH + 12) {
+                c.render(ctx, listX, cy, listW, ch, mx, my, lastDelta, guiScale, anim, c.isExpanded());
+                // Маркер избранного — маленькая акцентная звезда-точка в правом верхнем углу.
+                if (c.module().isFavorite()) {
+                    Palette.shape(listX + listW - 4.6f, cy + 2.4f, 2.4f, 2.4f,
+                            Palette.accent(alpha), 1.2f);
+                }
+            } else {
+                c.lastY = cy;
+                c.lastHeight = ch;
+            }
+            cy += ch + CARD_GAP;
+        }
+        Scissor.disable();
+
+        if (sMax > 1) {
+            float trackX = listX + listW - 1.6f;
+            float thumbH = Math.max(16f, bodyH * (bodyH / total));
+            float t = win.scroll.get() / sMax;
+            float thumbY = listY + (bodyH - thumbH) * t;
+            Palette.shape(trackX, thumbY, 1.4f, thumbH,
+                    ColorUtil.applyAlpha(Palette.accent(), (int) (alpha * 0.55f)), 0.7f);
+        }
+
+        Palette.shapeOutline(wx, wy, WIN_W, winH, 0.5f,
+                ColorUtil.applyAlpha(Palette.outline(), (int) (alpha * 0.35f)), radius());
+    }
+
+    private float measureContent(List<ModuleCard> list) {
+        float h = 0f;
+        for (ModuleCard c : list) h += c.currentHeight() + CARD_GAP;
+        return Math.max(ModuleCard.COLLAPSED_H, h);
+    }
+
+    private void renderTooltip(DrawContext ctx, String text, float x, float y, int vw, float anim) {
+        int alpha = (int) (255 * anim);
+        float size = 6f, pad = 5f, maxW = 150f;
+
+        List<String> lines = wrap(text, size, maxW);
+        float tw = 0f;
+        for (String l : lines) tw = Math.max(tw, Fonts.BOLD.getWidth(l, size));
+        float boxW = tw + pad * 2;
+        float lineH = size + 2.5f;
+        float boxH = lines.size() * lineH + pad * 2 - 2.5f;
+
+        if (x + boxW > vw - 4) x = vw - 4 - boxW;
+        if (x < 4) x = 4;
+
+        Palette.panel(x, y, boxW, boxH, alpha, Math.min(5f, radius()));
+        Palette.shape(x, y, 1.6f, boxH, Palette.accent(alpha), Math.min(5f, radius()), 0f, 0f, Math.min(5f, radius()));
+
+        float ty = y + pad;
+        for (String l : lines) { Fonts.BOLD.draw(l, x + pad + 1f, ty, size, Palette.text((int) (alpha * 0.92f))); ty += lineH; }
+    }
+
+    private List<String> wrap(String text, float size, float maxW) {
+        List<String> out = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        for (String word : text.split(" ")) {
+            String trial = cur.length() == 0 ? word : cur + " " + word;
+            if (Fonts.BOLD.getWidth(trial, size) > maxW && cur.length() > 0) {
+                out.add(cur.toString());
+                cur = new StringBuilder(word);
+            } else cur = new StringBuilder(trial);
+        }
+        if (cur.length() > 0) out.add(cur.toString());
+        if (out.isEmpty()) out.add(text);
+        return out;
+    }
+
+    // =====================================================================
+    //  Ввод
+    // =====================================================================
+
+    private float[] mouseInGui(double cx, double cy) {
+        int guiScale = mc.getWindow().calculateScaleFactor(mc.options.getGuiScale().getValue(), mc.forcesUnicodeFont());
+        float scale = (float) FIXED_GUI_SCALE / guiScale;
+        return new float[]{(float) (cx / scale), (float) (cy / scale)};
+    }
+
+    private boolean shiftDown() {
+        long h = mc.getWindow().getHandle();
+        return GLFW.glfwGetKey(h, GLFW.GLFW_KEY_LEFT_SHIFT) == GLFW.GLFW_PRESS
+                || GLFW.glfwGetKey(h, GLFW.GLFW_KEY_RIGHT_SHIFT) == GLFW.GLFW_PRESS;
+    }
+
+    @Override
+    public boolean mouseClicked(Click click, boolean doubled) {
+        if (closing) return false;
+
+        float[] m = mouseInGui(click.x(), click.y());
+        float mx = m[0], my = m[1];
+        int btn = click.button();
+        int vw = mc.getWindow().getWidth() / FIXED_GUI_SCALE;
+
+        float fh = 13f, fy = topBarY() + (TOPBAR_H - fh) / 2f;
+
+        // Поиск.
+        if (inside(mx, my, searchX(vw), fy, SEARCH_W, fh)) {
+            searchActive = true; caretBlinkStart = System.currentTimeMillis();
+            return true;
+        } else if (searchActive && btn == 0) {
+            searchActive = false;
+        }
+
+        // Фильтры.
+        if (btn == 0 && inside(mx, my, filterOnX(vw), fy, FILTER_W, fh)) {
+            onlyEnabled = !onlyEnabled; invalidateVisibleCache(); persistLayout(); return true;
+        }
+        if (btn == 0 && inside(mx, my, filterFavX(vw), fy, FILTER_W, fh)) {
+            onlyFavorites = !onlyFavorites; invalidateVisibleCache(); return true;
+        }
+
+        // Компоненты настроек.
+        for (ModuleCategory cat : CATEGORIES) {
+            for (ModuleCard c : visibleCards(cat)) {
+                if (!c.isExpanded()) continue;
+                for (AbstractSettingComponent comp : c.components()) {
+                    if (!comp.getSetting().isVisible()) continue;
+                    if (comp.mouseClicked(mx, my, btn)) return true;
+                }
+            }
+        }
+
+        // Окна (сверху вниз).
+        for (int i = CATEGORIES.length - 1; i >= 0; i--) {
+            ModuleCategory cat = CATEGORIES[i];
+            CategoryWindow win = windows.get(cat);
+            float wx = win.x, wy = win.y, winH = win.height();
+            if (!inside(mx, my, wx, wy, WIN_W, winH)) continue;
+
+            // Драг за шапку.
+            if (inside(mx, my, wx, wy, WIN_W, HEADER_H)) {
+                if (btn == 0) { dragging = win; dragOffX = mx - wx; dragOffY = my - wy; }
+                return true;
+            }
+
+            float listY = wy + HEADER_H + BODY_TOP;
+            if (my < listY || my > listY + win.bodyH) return true;
+
+            for (ModuleCard c : visibleCards(cat)) {
+                float cardY = c.lastY;
+                if (mx >= wx && mx <= wx + WIN_W
+                        && my >= cardY && my <= cardY + ModuleCard.COLLAPSED_H
+                        && my >= listY && my <= listY + win.bodyH) {
+                    if (btn == 0) {
+                        if (shiftDown()) {                    // Shift + ЛКМ — избранное
+                            boolean fav = !c.module().isFavorite();
+                            c.module().setFavorite(fav);
+                            GuiConfig.getInstance().setFavorite(c.module().getName(), fav);
+                            GuiConfig.getInstance().save();
+                            invalidateVisibleCache();
+                        } else {                              // ЛКМ — вкл/выкл
+                            c.module().switchState();
+                            c.pulseHighlight();
+                            if (onlyEnabled) invalidateVisibleCache();
+                        }
+                        return true;
+                    }
+                    if (btn == 1) {                           // ПКМ — настройки
+                        boolean now = !c.isExpanded();
+                        for (ModuleCard other : visibleCards(cat)) if (other != c) other.setExpanded(false);
+                        c.setExpanded(now);
+                        if (now) c.pulseHighlight();
+                        return true;
+                    }
+                    if (btn == 2) {                           // СКМ — бинд
+                        bindingCard = c; c.setBindMode(true);
+                        return true;
+                    }
+                }
+            }
+            return true;
+        }
+
+        return super.mouseClicked(click, doubled);
+    }
+
+    @Override
+    public boolean mouseReleased(Click click) {
+        if (closing) return false;
+        if (dragging != null) { dragging = null; persistLayout(); }
+        for (ModuleCategory cat : CATEGORIES) {
+            for (ModuleCard c : visibleCards(cat)) {
+                if (!c.isExpanded()) continue;
+                for (AbstractSettingComponent comp : c.components()) {
+                    if (!comp.getSetting().isVisible()) continue;
+                    if (comp.mouseReleased(click.x(), click.y(), click.button())) return true;
+                }
+            }
+        }
+        return super.mouseReleased(click);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double vertical) {
+        if (closing) return false;
+        float[] m = mouseInGui(mouseX, mouseY);
+        float mx = m[0], my = m[1];
+        for (int i = CATEGORIES.length - 1; i >= 0; i--) {
+            CategoryWindow win = windows.get(CATEGORIES[i]);
+            if (inside(mx, my, win.x, win.y, WIN_W, win.height())) {
+                win.scroll.set(clamp(win.scroll.target() - (float) vertical * 22f, 0, win.scrollMax));
+                return true;
+            }
+        }
+        return true;
+    }
+
+    @Override
+    public boolean keyPressed(KeyInput input) {
+        if (input.key() == GLFW.GLFW_KEY_ESCAPE) {
+            if (searchActive) { searchActive = false; return true; }
+            if (bindingCard != null) { bindingCard.setBindMode(false); bindingCard = null; return true; }
+            close();
+            return true;
+        }
+        if (closing) return false;
+
+        if (searchActive) {
+            if (input.key() == GLFW.GLFW_KEY_BACKSPACE) {
+                if (!search.isEmpty()) { search = search.substring(0, search.length() - 1); invalidateVisibleCache(); }
+                return true;
+            }
+            if (input.key() == GLFW.GLFW_KEY_ENTER) { searchActive = false; return true; }
+            return true; // глотаем все остальные клавиши, пока печатаем
+        }
+
+        if (bindingCard != null) {
+            bindingCard.module().setKey(input.key() == GLFW.GLFW_KEY_DELETE ? GLFW.GLFW_KEY_UNKNOWN : input.key());
+            bindingCard.setBindMode(false);
+            bindingCard = null;
+            return true;
+        }
+
+        for (ModuleCategory cat : CATEGORIES) {
+            for (ModuleCard c : visibleCards(cat)) {
+                if (!c.isExpanded()) continue;
+                for (AbstractSettingComponent comp : c.components()) {
+                    if (!comp.getSetting().isVisible()) continue;
+                    if (comp.keyPressed(input.key(), input.scancode(), input.modifiers())) return true;
+                }
+            }
+        }
+        return super.keyPressed(input);
+    }
+
+    @Override
+    public boolean charTyped(CharInput input) {
+        if (closing) return false;
+        char c = (char) input.codepoint();
+
+        // Печать сразу фокусирует поиск (если не печатаем уже и не заняты компонентом/биндом).
+        if (!searchActive && bindingCard == null && c >= 32 && c != 127 && !anySettingFocused()) {
+            searchActive = true;
+            caretBlinkStart = System.currentTimeMillis();
+        }
+
+        if (searchActive) {
+            if (c >= 32 && c != 127) {
+                search = search + c;
+                if (search.length() > 32) search = search.substring(0, 32);
+                invalidateVisibleCache();
+            }
+            return true;
+        }
+
+        for (ModuleCategory cat : CATEGORIES) {
+            for (ModuleCard card : visibleCards(cat)) {
+                if (!card.isExpanded()) continue;
+                for (AbstractSettingComponent comp : card.components()) {
+                    if (!comp.getSetting().isVisible()) continue;
+                    if (comp.charTyped(c, input.modifiers())) return true;
+                }
+            }
+        }
+        return super.charTyped(input);
+    }
+
+    /** Есть ли раскрытый модуль с настройками (чтобы не перехватывать ввод у текстовых полей). */
+    private boolean anySettingFocused() {
+        for (ModuleCategory cat : CATEGORIES) {
+            for (ModuleCard card : visibleCards(cat)) {
+                if (card.isExpanded()) return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public void close() {
+        if (!closing) {
+            closing = true;
+            dragging = null;
+            searchActive = false;
+            persistLayout();
+            openAnim.setDirection(Direction.BACKWARDS);
+        }
+    }
+
+    @Override
+    public boolean shouldPause() { return false; }
+
+    private static boolean inside(float mx, float my, float x, float y, float w, float h) {
+        return mx >= x && mx <= x + w && my >= y && my <= y + h;
+    }
+
+    private static float clamp(float v, float min, float max) {
+        return Math.max(min, Math.min(max, v));
+    }
+}

@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "id": "axelotol",
+  "version": "${version}",
+  "name": "axelotol",
+  "description": "axelotol client for Minecraft 1.21.11",
+  "authors": ["FxMorin"],
+  "contact": {},
+  "license": "LGPL-3.0",
+  "icon": "assets/axelotol/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "voicechat": [
+      "axelotol.util.voice.SimpleVoice"
+    ],
+    "preLaunch": [
+      "axelotol.util.mods.config.wave.WaveCapesConfigOverride"
+    ],
+    "client": [
+      "axelotol.AxelotolClient"
+    ]
+  },
+  "mixins": [
+    "mixins.json"
+  ],
+  "accessWidener": "accesswidener",
+  "depends": {
+    "fabricloader": ">=0.18.4",
+    "fabric-api": "*",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "vulkanmod": ">=0.6.8",
+    "axelotol-vulkan": "*",
+    "axelotol-vulkan-procedural": "*",
+    "axelotol-vulkan-copies": "*"
+  },
+  "breaks": {
+    "sodium": "*",
+    "nvidium": "*",
+    "iris": "*"
+  },
+  "custom": {
+    "modmenu": {
+      "parent": {
+        "id": "fabric-api"
+      }
+    }
+  }
+}

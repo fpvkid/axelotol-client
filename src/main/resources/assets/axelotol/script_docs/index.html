@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Документация скриптов — axelotol</title>
+  <link rel="icon" type="image/png" href="assets/axelotol-icon-mark.png">
+  <link rel="stylesheet" href="style.css?v=11">
+</head>
+<body>
+
+  <nav class="site-nav" id="site-nav" aria-label="Навигация">
+    <div class="nav-inner">
+      <a class="brand" href="#quickstart">
+        <img class="brand-mark" src="assets/axelotol-icon-mark.png" alt="" width="24" height="24">
+        <span>axelotol</span>
+      </a>
+
+      <div class="nav-links">
+        <a href="#quickstart">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+          <span>Старт</span>
+        </a>
+        <a href="#manifest">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><line x1="21" y1="4" x2="14" y2="4"/><line x1="10" y1="4" x2="3" y2="4"/><line x1="21" y1="12" x2="12" y2="12"/><line x1="8" y1="12" x2="3" y2="12"/><line x1="21" y1="20" x2="16" y2="20"/><line x1="12" y1="20" x2="3" y2="20"/></svg>
+          <span>Манифест</span>
+        </a>
+        <a href="#api">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+          <span>API</span>
+        </a>
+        <a href="#events">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+          <span>События</span>
+        </a>
+        <a href="#examples">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 9h6M9 13h6M9 17h4"/></svg>
+          <span>Примеры</span>
+        </a>
+        <a href="#builder">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          <span>Конструктор</span>
+        </a>
+      </div>
+
+      <div class="nav-actions">
+        <button class="nav-search" type="button" data-open-search>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <span>Поиск</span>
+        </button>
+        <button class="nav-menu" id="nav-menu" type="button" aria-label="Меню" aria-expanded="false" aria-controls="mobile-nav">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="mobile-panel" id="mobile-nav" data-open="false" aria-hidden="true">
+      <div>
+        <div class="mobile-nav">
+          <a href="#quickstart">Быстрый старт</a>
+          <a href="#manifest">Манифест и настройки</a>
+          <a href="#api">Справочник API</a>
+          <a href="#events">События</a>
+          <a href="#examples">Примеры</a>
+          <a href="#builder">Конструктор</a>
+          <a href="#commands">Команды в чате</a>
+          <a href="#faq">Частые вопросы</a>
+        </div>
+      </div>
+    </div>
+  </nav>
+
+  <main class="site-width docs-shell">
+    <header class="docs-header">
+      <div>
+        <h1>Документация скриптов</h1>
+        <p>Справочник по JS-скриптам axelotol: структура модуля, настройки, API, события, примеры и команды.</p>
+      </div>
+      <div class="header-search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <button type="button" data-open-search>Поиск по документации (Ctrl+K)</button>
+      </div>
+    </header>
+
+    <div class="docs-layout">
+      <aside class="docs-toc" aria-label="Разделы">
+        <div class="toc-group">
+          <div class="toc-title">Основы</div>
+          <a class="toc-link" href="#quickstart">Быстрый старт</a>
+          <a class="toc-link" href="#manifest">Манифест и настройки</a>
+        </div>
+        <div class="toc-group">
+          <div class="toc-title">Справочник</div>
+          <a class="toc-link" href="#api">Справочник API</a>
+          <a class="toc-link" href="#events">События</a>
+          <a class="toc-link" href="#commands">Команды в чате</a>
+        </div>
+        <div class="toc-group">
+          <div class="toc-title">Практика</div>
+          <a class="toc-link" href="#examples">Примеры</a>
+          <a class="toc-link" href="#builder">Конструктор</a>
+          <a class="toc-link" href="#faq">Частые вопросы</a>
+        </div>
+      </aside>
+
+      <div class="docs-content">
+
+        <section class="doc-section" id="quickstart">
+          <h2>Быстрый старт</h2>
+          <p class="doc-lead">Положите любой <span class="inline-code">.js</span> файл в <span class="inline-code">Axelotol/scripts/</span> — он сразу появится в ClickGUI как отдельный модуль. При сохранении файл перезагружается сам и сохраняет состояние ВКЛ/ВЫКЛ.</p>
+
+          <div class="grid-2">
+            <div class="surface">
+              <h3>Структура каталога</h3>
+              <div class="tree">
+                <div><span class="t-name">Axelotol/scripts/</span></div>
+                <div>├── <span class="t-name">hello.js</span> <span class="t-dim">активные скрипты</span></div>
+                <div>├── <span class="t-name">axelotol.d.ts</span> <span class="t-dim">типы для VS Code</span></div>
+                <div>├── <span class="t-name">lib/</span> <span class="t-dim">модули для require()</span></div>
+                <div>├── <span class="t-name">disabled/</span> <span class="t-dim">отключённые файлы</span></div>
+                <div>├── <span class="t-name">storage/</span> <span class="t-dim">JSON-данные скриптов</span></div>
+                <div>├── <span class="t-name">examples/</span> <span class="t-dim">готовые примеры</span></div>
+                <div>└── <span class="t-name">docs/index.html</span> <span class="t-dim">эта документация</span></div>
+              </div>
+            </div>
+
+            <div class="surface">
+              <h3>С чего начать</h3>
+              <p>Создайте заготовку командой <span class="inline-code">.script new demo</span> в чате или во вкладке «Скрипты» в меню клиента.</p>
+              <p>Откройте папку <span class="inline-code">Axelotol/scripts</span> в VS Code — файл <span class="inline-code">axelotol.d.ts</span> автоматически включает автодополнение для всех API и событий.</p>
+              <p>Для быстрых проверок в игре работают <span class="inline-code">.script eval me.health()</span> и <span class="inline-code">.script profile</span>.</p>
+            </div>
+          </div>
+
+          <div class="code-block">
+            <div class="code-head">
+              <span class="code-title">Axelotol/scripts/speed-pulse.js</span>
+              <button class="copy-btn" type="button" data-copy-target>Копировать</button>
+            </div>
+            <pre data-code>var script = {
+    name: "SpeedPulse",
+    description: "Показывает скорость и статус боя на экране",
+    author: "Axelotol",
+    version: "1.0",
+    category: "Render",
+
+    settings: {
+        showCombat: { type: "boolean", name: "Статус боя", value: true },
+        accent: { type: "color", name: "Акцент", value: "#C7C7CF" }
+    },
+
+    commands: {
+        spd: {
+            description: "Вывести скорость в чат",
+            run: function () {
+                chat("Скорость: " + me.speed().toFixed(2) + " b/s");
+            }
+        }
+    },
+
+    onEnable: function () {
+        notify("SpeedPulse включён");
+    },
+
+    onRender2d: function () {
+        if (!me.present()) return;
+        var label = "Speed " + me.speed().toFixed(1) + " b/s";
+        if (cfg.showCombat && combat.inCombat()) label += "  ·  COMBAT";
+        gfx.glass(14, 14, gfx.width(label, 5.8) + 20, 24, 7, 220);
+        gfx.bold(label, 24, 22, 5.8, cfg.accent);
+    }
+};</pre>
+          </div>
+        </section>
+
+        <section class="doc-section" id="manifest">
+          <h2>Манифест и настройки</h2>
+          <p class="doc-lead">Настройки и команды описываются прямо внутри объекта <span class="inline-code">script</span> — значения читаются через <span class="inline-code">cfg.имя</span>. Императивное создание через <span class="inline-code">module.add*</span> также поддерживается.</p>
+
+          <div data-tabs>
+            <div class="seg-tabs">
+              <button class="active" type="button" data-tab="m-decl">settings и cfg</button>
+              <button type="button" data-tab="m-classic">module.add*</button>
+              <button type="button" data-tab="m-cmd">Свои команды</button>
+              <button type="button" data-tab="m-req">require() и хуки</button>
+            </div>
+
+            <div class="tab-panel active" data-panel="m-decl">
+              <div class="code-block">
+                <div class="code-head">
+                  <span class="code-title">Декларативные настройки</span>
+                  <button class="copy-btn" type="button" data-copy-target>Копировать</button>
+                </div>
+                <pre data-code>var script = {
+    name: "SmartTracker",
+    description: "Отслеживает цели в радиусе",
+    author: "User",
+    version: "1.0",
+    category: "Combat",
+
+    settings: {
+        enabled: { type: "boolean", name: "Подсветка", value: true },
+        range: { type: "slider", name: "Радиус", value: 24.0, min: 4.0, max: 64.0 },
+        step: { type: "int", name: "Шаг", value: 5, min: 1, max: 20 },
+        mode: { type: "select", name: "Режим", value: "Box", options: ["Box", "Corner", "Circle"] },
+        targets: { type: "multi", name: "Цели", options: ["Players", "Mobs"], selected: ["Players"] },
+        tag: { type: "text", name: "Префикс", value: "Target" },
+        accent: { type: "color", name: "Цвет", value: "#E8E8ED" },
+        hotkey: { type: "bind", name: "Клавиша", value: -1 },
+        reset: { type: "button", name: "Сброс", label: "Очистить", onClick: function () { chat("Сброшено"); } }
+    },
+
+    onTick: function () {
+        if (!cfg.enabled) return;
+        var dist = cfg.range;
+        var mode = cfg.mode;
+        var onlyPlayers = cfg.targets.isSelected("Players");
+    }
+};</pre>
+              </div>
+            </div>
+
+            <div class="tab-panel" data-panel="m-classic">
+              <div class="code-block">
+                <div class="code-head">
+                  <span class="code-title">Через module.add*</span>
+                  <button class="copy-btn" type="button" data-copy-target>Копировать</button>
+                </div>
+                <pre data-code>var show = module.addBoolean("Показывать", true);
+var radius = module.addSlider("Радиус", 12.0, 2.0, 48.0);
+var mode = module.addSelect("Стиль", "Glass", ["Glass", "Card", "Minimal"]);
+var tint = module.addColor("Цвет", 0xFFC7C7CF);
+
+var script = {
+    name: "ClassicStyle",
+    category: "Render",
+    onRender2d: function () {
+        if (!show.isValue()) return;
+        gfx.text("R=" + radius.getValue().toFixed(1) + " " + mode.getSelected(), 12, 12, 6, tint.getColor());
+    }
+};</pre>
+              </div>
+            </div>
+
+            <div class="tab-panel" data-panel="m-cmd">
+              <div class="code-block">
+                <div class="code-head">
+                  <span class="code-title">Регистрация команд чата</span>
+                  <button class="copy-btn" type="button" data-copy-target>Копировать</button>
+                </div>
+                <pre data-code>var script = {
+    name: "MyCommands",
+    category: "Misc",
+
+    commands: {
+        hello: {
+            description: "Приветствие с аргументом",
+            run: function (args, raw) {
+                chat("Привет, " + (raw || me.name()) + "!");
+            }
+        },
+        hp: function () {
+            chat("HP: " + me.health().toFixed(1) + " + " + me.absorption().toFixed(1) + " | Тотемов: " + me.totems());
+        }
+    },
+
+    onEnable: function () {
+        commands.register("ping", "Показать пинг и TPS", function () {
+            chat("Ping " + env.ping() + "ms · TPS " + env.tps().toFixed(1));
+        });
+    }
+};</pre>
+              </div>
+            </div>
+
+            <div class="tab-panel" data-panel="m-req">
+              <div class="code-block">
+                <div class="code-head">
+                  <span class="code-title">scripts/lib/format.js и подключение</span>
+                  <button class="copy-btn" type="button" data-copy-target>Копировать</button>
+                </div>
+                <pre data-code>module.exports = {
+    coords: function (v) {
+        return Math.floor(v.x) + ", " + Math.floor(v.y) + ", " + Math.floor(v.z);
+    }
+};
+
+var fmt = require("format");
+
+var script = {
+    name: "PosLogger",
+    category: "Misc",
+    onLoad: function () {
+        console.info("Скрипт загружен");
+    },
+    onEnable: function () {
+        chat("Позиция: " + fmt.coords(me.pos()));
+    },
+    onUnload: function () {
+        console.info("Скрипт выгружен");
+    }
+};</pre>
+              </div>
+            </div>
+          </div>
+
+          <h3 class="doc-sub">Типы настроек</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Тип</th>
+                  <th>Параметры</th>
+                  <th>В cfg</th>
+                  <th>В module.add*</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td><span class="inline-code">boolean</span></td><td>name, value</td><td><span class="inline-code">boolean</span></td><td><span class="inline-code">.isValue()</span></td></tr>
+                <tr><td><span class="inline-code">slider</span></td><td>name, value, min, max</td><td><span class="inline-code">number</span></td><td><span class="inline-code">.getValue()</span></td></tr>
+                <tr><td><span class="inline-code">int</span></td><td>name, value, min, max</td><td><span class="inline-code">number</span></td><td><span class="inline-code">.getValue()</span></td></tr>
+                <tr><td><span class="inline-code">select</span></td><td>name, value, options[]</td><td><span class="inline-code">string</span></td><td><span class="inline-code">.getSelected()</span></td></tr>
+                <tr><td><span class="inline-code">multi</span></td><td>name, options[], selected[]</td><td><span class="inline-code">MultiSelectSetting</span></td><td><span class="inline-code">.isSelected(v)</span></td></tr>
+                <tr><td><span class="inline-code">text</span></td><td>name, value</td><td><span class="inline-code">string</span></td><td><span class="inline-code">.getText()</span></td></tr>
+                <tr><td><span class="inline-code">color</span></td><td>name, value (ARGB или "#RRGGBB")</td><td><span class="inline-code">int</span></td><td><span class="inline-code">.getColor()</span></td></tr>
+                <tr><td><span class="inline-code">bind</span></td><td>name, value (код клавиши)</td><td><span class="inline-code">int</span></td><td><span class="inline-code">.getKey()</span></td></tr>
+                <tr><td><span class="inline-code">button</span></td><td>name, label, onClick</td><td><span class="inline-code">ButtonSetting</span></td><td>callback</td></tr>
+                <tr><td><span class="inline-code">group</span></td><td>name, value</td><td><span class="inline-code">boolean</span></td><td><span class="inline-code">.isValue()</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="doc-section" id="api">
+          <h2>Справочник API</h2>
+          <p class="doc-lead">Выберите объект слева или введите название метода для мгновенной фильтрации.</p>
+
+          <div class="filter-row">
+            <div class="seg-tabs" id="api-groups"></div>
+            <div class="field-search">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input class="input" id="api-search" type="search" placeholder="Поиск по методам...">
+            </div>
+          </div>
+
+          <div class="api-shell">
+            <div class="api-nav" id="api-nav"></div>
+            <div class="api-detail" id="api-detail"></div>
+          </div>
+        </section>
+
+        <section class="doc-section" id="events">
+          <h2>События</h2>
+          <p class="doc-lead">Подписка работает через метод в объекте <span class="inline-code">script</span>, через <span class="inline-code">on("tick", fn)</span> или одноразово через <span class="inline-code">once("worldLoad", fn)</span>. Отписка — <span class="inline-code">off("tick", fn)</span>.</p>
+
+          <div class="filter-row">
+            <div class="seg-tabs" id="events-cats"></div>
+            <div class="field-search">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input class="input" id="events-search" type="search" placeholder="Поиск события...">
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Колбэк</th>
+                  <th>Ключ on()</th>
+                  <th>Раздел</th>
+                  <th>Отмена</th>
+                  <th>Описание</th>
+                </tr>
+              </thead>
+              <tbody id="events-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="doc-section" id="examples">
+          <h2>Готовые скрипты</h2>
+          <p class="doc-lead">Проработанные рабочие скрипты — можно скопировать код или скачать <span class="inline-code">.js</span> и положить в <span class="inline-code">Axelotol/scripts/</span>.</p>
+
+          <div class="filter-row">
+            <div class="seg-tabs" id="recipe-cats"></div>
+            <div class="field-search">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input class="input" id="recipe-search" type="search" placeholder="Поиск скрипта...">
+            </div>
+          </div>
+          <div class="recipe-list" id="recipe-grid"></div>
+        </section>
+
+        <section class="doc-section" id="builder">
+          <h2>Конструктор скрипта</h2>
+          <p class="doc-lead">Настройте параметры слева, чтобы сразу получить готовый шаблон <span class="inline-code">.js</span> файла.</p>
+
+          <div class="builder-grid">
+            <div class="builder-panel">
+              <div class="field">
+                <label for="b-name">Название модуля</label>
+                <input class="input plain" id="b-name" type="text" value="StealthMonitor">
+              </div>
+              <div class="field">
+                <label for="b-desc">Описание</label>
+                <input class="input plain" id="b-desc" type="text" value="Пользовательский скрипт">
+              </div>
+              <div class="grid-2" style="gap:10px">
+                <div class="field">
+                  <label for="b-author">Автор</label>
+                  <input class="input plain" id="b-author" type="text" value="User">
+                </div>
+                <div class="field">
+                  <label for="b-category">Категория</label>
+                  <select class="input plain" id="b-category">
+                    <option value="Render" selected>Render</option>
+                    <option value="Combat">Combat</option>
+                    <option value="Movement">Movement</option>
+                    <option value="Player">Player</option>
+                    <option value="Misc">Misc</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="field">
+                <label>Дополнительно</label>
+                <div class="check-grid">
+                  <label class="check-pill"><input type="checkbox" id="b-opt-settings" checked><span>Настройки cfg</span></label>
+                  <label class="check-pill"><input type="checkbox" id="b-opt-hud" checked><span>HUD-виджет</span></label>
+                  <label class="check-pill"><input type="checkbox" id="b-opt-cmd" checked><span>Команда</span></label>
+                  <label class="check-pill"><input type="checkbox" id="b-opt-storage"><span>Storage</span></label>
+                </div>
+              </div>
+
+              <div class="field">
+                <label>События</label>
+                <div class="check-grid">
+                  <label class="check-pill"><input type="checkbox" id="b-ev-tick" checked><span>onTick</span></label>
+                  <label class="check-pill"><input type="checkbox" id="b-ev-2d"><span>onRender2d</span></label>
+                  <label class="check-pill"><input type="checkbox" id="b-ev-3d" checked><span>onRender3d</span></label>
+                  <label class="check-pill"><input type="checkbox" id="b-ev-attack"><span>onAttack</span></label>
+                  <label class="check-pill"><input type="checkbox" id="b-ev-packet"><span>onPacket</span></label>
+                  <label class="check-pill"><input type="checkbox" id="b-ev-chat"><span>onChatReceive</span></label>
+                </div>
+              </div>
+            </div>
+
+            <div class="code-block" style="margin:0">
+              <div class="code-head">
+                <span class="code-title" id="builder-filename">stealthmonitor.js</span>
+                <div class="code-actions">
+                  <button class="copy-btn" id="builder-copy" type="button">Копировать</button>
+                  <button class="primary-btn btn-sm" id="builder-dl" type="button">Скачать .js</button>
+                </div>
+              </div>
+              <pre id="builder-code"></pre>
+            </div>
+          </div>
+        </section>
+
+        <section class="doc-section" id="commands">
+          <h2>Команды в чате</h2>
+          <p class="doc-lead">Управление скриптами из чата клиента с префиксом <span class="inline-code">.</span> (алиасы <span class="inline-code">.js</span> и <span class="inline-code">.scripts</span>).</p>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:260px">Команда</th>
+                  <th>Назначение</th>
+                </tr>
+              </thead>
+              <tbody id="cli-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="doc-section" id="faq">
+          <h2>Частые вопросы</h2>
+          <p class="doc-lead">Ответы по горячей перезагрузке, ошибкам, библиотекам и автодополнению.</p>
+          <div id="faq-list"></div>
+        </section>
+
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="site-width">
+      <div class="footer-top">
+        <a class="brand" href="#quickstart">axelotol</a>
+        <div class="footer-links">
+          <a href="#quickstart">Старт</a>
+          <a href="#api">API</a>
+          <a href="#events">События</a>
+          <a href="#examples">Примеры</a>
+          <a href="#builder">Конструктор</a>
+          <a href="https://axelotol-recode.me/" target="_blank" rel="noopener noreferrer">Сайт клиента</a>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>© 2026 axelotol</span>
+        <div class="footer-socials">
+          <a href="https://t.me/axelotolclient" target="_blank" rel="noopener noreferrer">
+            <svg class="footer-social-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M11.944 0A12 12 0 000 12a12 12 0 0012 12 12 12 0 0012-12A12 12 0 0012 0a12 12 0 00-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 01.171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.479.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z"/></svg>
+            Telegram
+          </a>
+          <a href="https://discord.gg/EJtrDF5tgs" target="_blank" rel="noopener noreferrer">
+            <svg class="footer-social-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189z"/></svg>
+            Discord
+          </a>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <button class="docs-top" id="docs-top" type="button" aria-label="Наверх">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+    <span>Наверх</span>
+  </button>
+
+  <div class="modal-backdrop" id="search-modal" role="dialog" aria-modal="true" aria-label="Поиск">
+    <div class="modal">
+      <div class="modal-head">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input class="modal-input" id="modal-search-input" type="text" placeholder="Поиск по API, событиям, примерам...">
+        <button class="modal-close" id="modal-close" type="button">Esc</button>
+      </div>
+      <div class="modal-results" id="modal-results"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="docs-data.js?v=11"></script>
+  <script src="app.js?v=11"></script>
+</body>
+</html>

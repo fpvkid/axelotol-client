@@ -1,0 +1,73 @@
+{
+  "notice": {
+    "sounds": ["axelotol:notice"]
+  },
+  "kolokolnia_kill": {
+    "sounds": [
+      "axelotol:kolokolnia_kill"
+    ]
+  },
+  "moan1": {
+    "sounds": [
+      "axelotol:moan1"
+    ]
+  },
+  "moan2": {
+    "sounds": [
+      "axelotol:moan2"
+    ]
+  },
+  "moan3": {
+    "sounds": [
+      "axelotol:moan3"
+    ]
+  },
+  "moan4": {
+    "sounds": [
+      "axelotol:moan4"
+    ]
+  },
+  "module_disable": {
+    "sounds": [
+      "axelotol:module_disable"
+    ]
+  },
+  "module_enable": {
+    "sounds": [
+      "axelotol:module_enable"
+    ]
+  },
+  "off": {
+    "sounds": [
+      "axelotol:off"
+    ]
+  },
+  "on": {
+    "sounds": [
+      "axelotol:on"
+    ]
+  },
+  "crime": {
+    "sounds": [
+      "axelotol:crime"
+    ]
+  },
+  "metallic": {
+    "sounds": [
+      "axelotol:metallic"
+    ]
+  },
+  "welcome": {
+    "sounds": [
+      "axelotol:welcome"
+    ]
+  },
+  "a_way_out": {
+    "sounds": [
+      {
+        "name": "axelotol:a_way_out",
+        "stream": true
+      }
+    ]
+  }
+}

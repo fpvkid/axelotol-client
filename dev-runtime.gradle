@@ -1,0 +1,152 @@
+// Keep a running development client independent of later compileJava transactions.
+def runtimeSnapshot = [root: null, replacements: [:], classes: 0, configured: [] as Set]
+def requiredRuntimeClasses = [
+        'axelotol/util/render/pipeline/ClipSpace.class',
+        'axelotol/util/voice/VoiceState.class',
+        'axelotol/util/voice/VoiceState$Status.class',
+        'axelotol/modules/impl/cosmetics/CosmeticBounds.class'
+]
+
+def configureSnapshot = { run ->
+    if (runtimeSnapshot.root == null || !runtimeSnapshot.configured.add(run.name)) return
+    def replacePaths = { String value ->
+        runtimeSnapshot.replacements.each { File original, File target ->
+            value = value.replace(original.absolutePath, target.absolutePath)
+                    .replace(original.absolutePath.replace('\\', '/'), target.absolutePath.replace('\\', '/'))
+        }
+        value
+    }
+    def files = run.classpath.files.toList()
+    run.setClasspath(project.files(files.collect { File original ->
+        runtimeSnapshot.replacements.getOrDefault(original.canonicalFile, original)
+    }))
+    def args = run.internalJvmArgs.get().toList()
+    args = args.collect { String argument ->
+        if (!argument.startsWith('-Dfabric.dli.config=')) return replacePaths(argument)
+        File originalConfig = new File(argument.substring('-Dfabric.dli.config='.length()))
+        String config = replacePaths(originalConfig.getText('UTF-8'))
+        File targetConfig = new File(runtimeSnapshot.root, run.name + '-launch.cfg')
+        targetConfig.setText(config, 'UTF-8')
+        return '-Dfabric.dli.config=' + targetConfig.absolutePath
+    }
+    run.internalJvmArgs.set(args)
+    // Freeze the actual JVM arguments too: Loom normally shares an arg-file path between launches.
+    def gameArgs = run.jvmArguments.get().collect { String argument -> replacePaths(argument) }
+    if (run.useArgFile.get()) {
+        File originalArgsFile = new File(run.argFilePath.get())
+        File targetArgsFile = new File(runtimeSnapshot.root, run.name + '-classpath.args')
+        String classpathText = run.classpath.files.collect { File entry ->
+            '"' + entry.absolutePath.replace('\\', '\\\\').replace('"', '\\"') + '"'
+        }.join(File.pathSeparator)
+        targetArgsFile.setText('-classpath\n' + classpathText, 'UTF-8')
+        gameArgs = gameArgs.collect { String argument ->
+            argument == '@' + originalArgsFile.absolutePath ? '@' + targetArgsFile.absolutePath : argument
+        }
+    }
+    run.jvmArguments.set(gameArgs)
+}
+
+def prepareRuntime = tasks.register('prepareClientRuntime') {
+    dependsOn tasks.named('classes')
+    dependsOn tasks.matching { it.name == 'generateDLIConfig' }
+    mustRunAfter tasks.matching { it.name == 'configureLaunch' || (it.name.startsWith('configure') && it.name.endsWith('Launch')) }
+    inputs.files(sourceSets.main.output)
+    outputs.upToDateWhen { false }
+    doLast {
+        File root = layout.buildDirectory.dir('dev-runtime/' + java.util.UUID.randomUUID()).get().asFile
+        def replacements = [:]
+        int count = 0
+        sourceSets.main.output.classesDirs.files.eachWithIndex { File original, int index ->
+            if (!original.isDirectory()) return
+            File target = new File(root, 'classes-' + index)
+            project.copy {
+                from original
+                into target
+            }
+            count += project.fileTree(target) { include '**/*.class' }.files.size()
+            replacements[original.canonicalFile] = target.canonicalFile
+        }
+        File resources = sourceSets.main.output.resourcesDir
+        if (resources != null && resources.isDirectory()) {
+            File target = new File(root, 'resources')
+            project.copy {
+                from resources
+                into target
+            }
+            replacements[resources.canonicalFile] = target.canonicalFile
+        }
+        if (count == 0) throw new GradleException('No compiled client classes were found')
+        requiredRuntimeClasses.each { String name ->
+            if (!replacements.values().any { new File(it, name).isFile() }) {
+                throw new GradleException('Incomplete client classes: ' + name + '. Recompile before launching.')
+            }
+        }
+        runtimeSnapshot.root = root
+        runtimeSnapshot.replacements = replacements
+        runtimeSnapshot.classes = count
+        runtimeSnapshot.configured.clear()
+        logger.lifecycle('Prepared stable client runtime: ' + root + ' (' + count + ' classes)')
+        tasks.withType(JavaExec).matching { it.name.startsWith('run') && it.hasProperty('internalJvmArgs') }.each { run ->
+            configureSnapshot(run)
+        }
+    }
+}
+
+tasks.withType(JavaExec).configureEach { run ->
+    if (!run.name.startsWith('run') || !run.hasProperty('internalJvmArgs')) return
+    dependsOn prepareRuntime
+}
+
+tasks.register('verifyClientRuntime') {
+    dependsOn prepareRuntime
+    dependsOn tasks.named('generateDLIConfig')
+    doLast {
+        def run = tasks.named('runClient').get()
+        configureSnapshot(run)
+        if (run.classpath.files.any { runtimeSnapshot.replacements.containsKey(it.canonicalFile) }) {
+            throw new GradleException('The client still uses mutable compiler output')
+        }
+        requiredRuntimeClasses.each { String name ->
+            File binary = runtimeSnapshot.replacements.values().collect { new File(it, name) }.find { it.isFile() }
+            new DataInputStream(new FileInputStream(binary)).withCloseable { stream ->
+                if (stream.readInt() != (int) 0xCAFEBABE) throw new GradleException('Invalid class file: ' + name)
+            }
+        }
+        // Exercise Java's arg-file parser and real class loading without starting Minecraft.
+        File probe = new File(runtimeSnapshot.root, 'VerifyRuntime.java')
+        probe.setText('''import java.io.DataInputStream;
+import java.nio.file.Path;
+
+class VerifyRuntime {
+    public static void main(String[] names) throws Exception {
+        Path snapshot = Path.of(System.getProperty("axelotol.runtime.snapshot")).toRealPath();
+        for (String name : names) {
+            Class<?> type = Class.forName(name.replace('/', '.').replace(".class", ""), false,
+                    ClassLoader.getSystemClassLoader());
+            Path location = Path.of(type.getProtectionDomain().getCodeSource().getLocation().toURI()).toRealPath();
+            if (!location.startsWith(snapshot)) throw new IllegalStateException("Mutable class location: " + name);
+            try (var stream = new DataInputStream(type.getResourceAsStream('/' + name))) {
+                if (stream.readInt() != 0xCAFEBABE) throw new IllegalStateException("Invalid class: " + name);
+            }
+            System.out.println("Loaded from stable runtime: " + name);
+        }
+    }
+}
+''', 'UTF-8')
+        def command = [run.javaLauncher.get().executablePath.asFile.absolutePath,
+                       '-Daxelotol.runtime.snapshot=' + runtimeSnapshot.root.absolutePath]
+        if (run.useArgFile.get()) {
+            File argFile = new File(runtimeSnapshot.root, run.name + '-classpath.args')
+            if (!run.jvmArguments.get().contains('@' + argFile.absolutePath)) {
+                throw new GradleException('The client still uses a shared classpath arg file')
+            }
+            command += '@' + argFile.absolutePath
+        } else {
+            command += ['-classpath', run.classpath.asPath]
+        }
+        command += probe.absolutePath
+        command += requiredRuntimeClasses
+        providers.exec { commandLine command }.result.get().assertNormalExitValue()
+        logger.lifecycle('Client runtime verified: required classes exist and runClient uses their stable copy')
+    }
+}

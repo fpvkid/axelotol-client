@@ -1,0 +1,16 @@
+package axelotol.events.impl;
+
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.Setter;
+import lombok.experimental.FieldDefaults;
+import axelotol.events.api.events.callables.EventCancellable;
+
+@AllArgsConstructor
+@Getter
+@Setter
+@FieldDefaults(level = AccessLevel.PRIVATE)
+public class ChatReceivedEvent extends EventCancellable {
+    String message;
+}

@@ -1,0 +1,188 @@
+plugins {
+    id 'net.fabricmc.fabric-loom-remap' version "${loom_version}"
+    id 'maven-publish'
+}
+
+version = project.mod_version
+group = project.maven_group
+def vulkanJar = file('libs/VulkanMod-axelotol.jar')
+def vulkanVersion = new java.util.zip.ZipFile(vulkanJar).withCloseable { zip ->
+    zip.getInputStream(zip.getEntry('fabric.mod.json')).withCloseable { new groovy.json.JsonSlurper().parse(it).version }
+}
+def vulkanHash = java.security.MessageDigest.getInstance('SHA-256').digest(vulkanJar.bytes).encodeHex().toString().take(12)
+def vulkanDependency = "axelotol.local:VulkanMod-axelotol:${vulkanVersion}-${vulkanHash}"
+
+base {
+    archivesName = project.archives_base_name
+}
+
+repositories {
+    exclusiveContent {
+        forRepository {
+            flatDir {
+                name = 'axelotolVulkan'
+                dirs 'libs'
+            }
+        }
+        filter { includeGroup 'axelotol.local' }
+    }
+    mavenCentral()
+    maven { url 'https://jitpack.io' }
+    maven { url = 'https://maven.maxhenkel.de/repository/public' }
+    maven {
+        url = 'https://api.modrinth.com/maven'
+        content { includeGroup 'maven.modrinth' }
+    }
+    maven {
+        url = 'https://maven.terraformersmc.com/releases/'
+    }
+}
+
+loom {
+    accessWidenerPath = file("src/main/resources/accesswidener")
+    runs {
+        client {
+            programArgs("--username", "Player")
+        }
+        client2 {
+            inherit client
+            name "Minecraft Client 2"
+            runDir "run2"
+            programArgs("--username", "Player2")
+        }
+    }
+}
+
+afterEvaluate {
+    [runClient: 'run', runClient2: 'run2'].each { taskName, directory ->
+        def prepare = tasks.register(taskName + 'Mods') {
+            doLast {
+                def mods = file(directory + '/mods').canonicalFile
+                if (!mods.isDirectory()) return
+                def extra = fileTree(mods) { include '*.jar' }.files.findAll { jar ->
+                    new java.util.zip.ZipFile(jar).withCloseable { zip ->
+                        def entry = zip.getEntry('fabric.mod.json')
+                        if (entry == null) return false
+                        zip.getInputStream(entry).withCloseable {
+                            new groovy.json.JsonSlurper().parse(it).id == 'vulkanmod'
+                        }
+                    }
+                }
+                if (extra.isEmpty()) return
+                def stamp = new java.text.SimpleDateFormat('yyyyMMdd-HHmmss-SSS').format(new Date())
+                def backup = layout.buildDirectory.dir('vulkan-backup/' + directory + '-' + stamp).get().asFile.canonicalFile
+                java.nio.file.Files.createDirectories(backup.toPath())
+                extra.each { jar ->
+                    if (jar.canonicalFile.parentFile != mods) throw new GradleException('VulkanMod JAR is outside ' + mods)
+                    java.nio.file.Files.move(jar.toPath(), new File(backup, jar.name).toPath())
+                    logger.lifecycle('Archived extra VulkanMod: ' + jar.name + ' -> ' + backup)
+                }
+            }
+        }
+        tasks.named(taskName) { dependsOn prepare }
+    }
+}
+
+def iasDependency = 'maven.modrinth:in-game-account-switcher:9.0.6+1.21.11-fabric'
+def iasRelease = configurations.detachedConfiguration(dependencies.create(iasDependency)).singleFile
+def iasHash = java.security.MessageDigest.getInstance('SHA-256').digest(iasRelease.bytes).encodeHex().toString().take(12)
+def iasDev = file('.gradle/compat/ias-' + iasHash + '.jar')
+if (!iasDev.exists()) {
+    iasDev.parentFile.mkdirs()
+    new java.util.zip.ZipFile(iasRelease).withCloseable { input ->
+        new java.util.zip.ZipOutputStream(new FileOutputStream(iasDev)).withCloseable { output ->
+            input.entries().each { entry ->
+                output.putNextEntry(new java.util.zip.ZipEntry(entry.name))
+                byte[] data = input.getInputStream(entry).withCloseable { it.readAllBytes() }
+                if (entry.name == 'META-INF/MANIFEST.MF') {
+                    def manifest = new java.util.jar.Manifest(new ByteArrayInputStream(data))
+                    manifest.mainAttributes.remove(new java.util.jar.Attributes.Name('Fabric-Loom-Version'))
+                    def bytes = new ByteArrayOutputStream()
+                    manifest.write(bytes)
+                    data = bytes.toByteArray()
+                }
+                output.write(data)
+                output.closeEntry()
+            }
+        }
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
+    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    compileOnly 'org.projectlombok:lombok:1.18.40'
+    annotationProcessor 'org.projectlombok:lombok:1.18.40'
+    modCompileOnly "de.maxhenkel.voicechat:voicechat-api:2.6.0"
+    testRuntimeOnly "de.maxhenkel.voicechat:voicechat-api:2.6.0"
+    modCompileOnly "maven.modrinth:simple-voice-chat:${voicechat_modrinth_version}"
+    modRuntimeOnly "de.maxhenkel.voicechat:voicechat-api:2.6.0:fabric-stub"
+    if (!providers.gradleProperty('withoutVoice').isPresent()) modRuntimeOnly "maven.modrinth:simple-voice-chat:${voicechat_modrinth_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+    modImplementation vulkanDependency
+    include vulkanDependency
+    compileOnly 'org.lwjgl:lwjgl-vulkan:3.3.3'
+    runtimeOnly 'org.lwjgl:lwjgl-vulkan:3.3.3'
+    def nativeOs = System.getProperty('os.name').toLowerCase(java.util.Locale.ROOT)
+    def nativeArch = System.getProperty('os.arch')
+    def nativePlatform = nativeOs.contains('win') ? 'natives-windows' :
+            nativeOs.contains('mac') ? (nativeArch == 'aarch64' ? 'natives-macos-arm64' : 'natives-macos') :
+            nativeArch == 'aarch64' ? 'natives-linux-arm64' : 'natives-linux'
+    ['lwjgl-shaderc', 'lwjgl-spvc', 'lwjgl-vma'].each { module ->
+        runtimeOnly "org.lwjgl:${module}:3.3.3"
+        runtimeOnly "org.lwjgl:${module}:3.3.3:${nativePlatform}"
+    }
+    if (nativeOs.contains('mac')) runtimeOnly "org.lwjgl:lwjgl-vulkan:3.3.3:${nativePlatform}"
+    compileOnly "com.terraformersmc:modmenu:13.0.0"
+    compileOnly iasDependency
+    include iasDependency
+    modRuntimeOnly files(iasDev)
+    implementation 'org.mozilla:rhino:1.7.15'
+    include 'org.mozilla:rhino:1.7.15'
+    ['imageio-core', 'imageio-metadata', 'imageio-webp'].each { module ->
+        implementation "com.twelvemonkeys.imageio:${module}:3.12.0"
+        include "com.twelvemonkeys.imageio:${module}:3.12.0"
+    }
+    ['common-lang', 'common-io', 'common-image'].each { module ->
+        implementation "com.twelvemonkeys.common:${module}:3.12.0"
+        include "com.twelvemonkeys.common:${module}:3.12.0"
+    }
+
+    testImplementation 'org.junit.jupiter:junit-jupiter:6.0.0'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:6.0.0'
+
+    implementation 'com.github.sarxos:webcam-capture:0.3.12'
+    include 'com.github.sarxos:webcam-capture:0.3.12'
+}
+
+processResources {
+    inputs.property "version", project.version
+    filesMatching("fabric.mod.json") {
+        expand "version": inputs.properties.version
+    }
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+}
+
+tasks.withType(JavaCompile).configureEach {
+    it.options.release = 21
+    it.options.encoding = "UTF-8"
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+}
+
+jar {
+    inputs.property "archivesName", project.base.archivesName
+    from("LICENSE") {
+        rename { "${it}_${inputs.properties.archivesName}"}
+    }
+}
+
+apply from: 'dev-runtime.gradle'

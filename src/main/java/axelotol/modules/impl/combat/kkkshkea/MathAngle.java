@@ -1,0 +1,121 @@
+package axelotol.modules.impl.combat.kkkshkea;
+
+import lombok.experimental.UtilityClass;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.projectile.ProjectileUtil;
+import net.minecraft.util.hit.EntityHitResult;
+import net.minecraft.util.hit.HitResult;
+import net.minecraft.util.math.Box;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.math.Vec2f;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.RaycastContext;
+import org.jetbrains.annotations.NotNull;
+import axelotol.util.IMinecraft;
+
+import static java.lang.Math.hypot;
+import static java.lang.Math.toDegrees;
+import static net.minecraft.util.math.MathHelper.wrapDegrees;
+
+@UtilityClass
+public class MathAngle implements IMinecraft {
+    public Angle fromVec2f(Vec2f vector2f) {
+        return new Angle(vector2f.y, vector2f.x);
+    }
+    public static float computeAngleDifference(float a, float b) {
+        return MathHelper.wrapDegrees(a - b);
+    }
+    public Angle fromVec3d(Vec3d vector) {
+        return new Angle((float) wrapDegrees(toDegrees(Math.atan2(vector.z, vector.x)) - 90), (float) wrapDegrees(toDegrees(-Math.atan2(vector.y, hypot(vector.x, vector.z)))));
+    }
+
+    public Angle calculateDelta(Angle start, Angle end) {
+        float deltaYaw = MathHelper.wrapDegrees(end.getYaw() - start.getYaw());
+        float deltaPitch = MathHelper.wrapDegrees(end.getPitch() - start.getPitch());
+        return new Angle(deltaYaw, deltaPitch);
+    }
+
+    public Angle calculateAngle(Vec3d to) {
+        return fromVec3d(to.subtract(mc.player.getEyePos()));
+    }
+
+    public Angle pitch(float pitch) {
+        return new Angle(mc.player.getYaw(), pitch);
+    }
+
+    public Angle cameraAngle() {return new Angle(mc.player.getYaw(), mc.player.getPitch());}
+
+    public static boolean rayTrace(float yaw, float pitch, float distance, float wallDistance, Entity entity) {
+        HitResult result = rayTrace(distance, yaw, pitch);
+        Vec3d startPoint = mc.player.getEntityPos().add(0, mc.player.getEyeHeight(mc.player.getPose()), 0);
+        double distancePow2 = Math.pow(distance, 2);
+        if (result != null) distancePow2 = startPoint.squaredDistanceTo(result.getPos());
+        Vec3d rotationVector = getRotationVector(pitch, yaw).multiply(distance);
+        Vec3d endPoint = startPoint.add(rotationVector);
+        Box entityArea = mc.player.getBoundingBox().stretch(rotationVector).expand(1.0, 1.0, 1.0);
+        EntityHitResult ehr;
+        double maxDistance = Math.max(distancePow2, Math.pow(wallDistance, 2));
+        ehr = ProjectileUtil.raycast(mc.player, startPoint, endPoint, entityArea, e -> !e.isSpectator() && e.canHit() && e == entity, maxDistance);
+        if (ehr != null) {
+            boolean allowedWallDistance = startPoint.squaredDistanceTo(ehr.getPos()) <= Math.pow(wallDistance, 2);
+            boolean wallMissing = result == null;
+            boolean wallBehindEntity = startPoint.squaredDistanceTo(ehr.getPos()) < distancePow2;
+            if (startPoint.squaredDistanceTo(ehr.getPos()) <= Math.pow(distance, 2)) {
+                double minY = entity.getY();
+                double targetHeight = entity.getHeight();
+                double minHitY = minY + targetHeight * 0.3;
+                if (ehr.getPos().y >= minHitY) {
+                    return ehr.getEntity() == entity;
+                }
+            }
+        }
+        return false;
+    }
+
+    public static HitResult rayTrace(double dst, float yaw, float pitch) {
+        Vec3d vec3d = mc.player.getCameraPosVec(1f);
+        Vec3d vec3d2 = getRotationVector(pitch, yaw);
+        Vec3d vec3d3 = vec3d.add(vec3d2.x * dst, vec3d2.y * dst, vec3d2.z * dst);
+        return mc.world.raycast(new RaycastContext(vec3d, vec3d3, RaycastContext.ShapeType.OUTLINE, RaycastContext.FluidHandling.NONE, mc.player));
+    }
+
+    public static @NotNull Vec3d getRotationVector(float yaw, float pitch) {
+        return new Vec3d(MathHelper.sin(-pitch * 0.017453292F) * MathHelper.cos(yaw * 0.017453292F), -MathHelper.sin(yaw * 0.017453292F), MathHelper.cos(-pitch * 0.017453292F) * MathHelper.cos(yaw * 0.017453292F));
+    }
+
+    public static float liveGcd() {
+        double sensitivity = mc != null && mc.options != null ? mc.options.getMouseSensitivity().getValue() : 0.5;
+        double f = sensitivity * 0.6 + 0.2;
+        return (float) (f * f * f * 1.2);
+    }
+
+    public static float gcd() {
+        return liveGcd();
+    }
+
+    public static float liveSens() {
+        return mc != null && mc.options != null ? mc.options.getMouseSensitivity().getValue().floatValue() : 0.5f;
+    }
+
+    public static float snapYaw(double from, double to, float gcd) {
+        float g = Math.max(1.0E-4f, gcd);
+        double delta = MathHelper.wrapDegrees(to - from);
+        long steps = Math.round(delta / g);
+        return (float) (from + steps * (double) g);
+    }
+
+    public static float snapPitch(double from, double to, float gcd) {
+        float g = Math.max(1.0E-4f, gcd);
+        double delta = to - from;
+        long steps = Math.round(delta / g);
+        return MathHelper.clamp((float) (from + steps * (double) g), -90f, 90f);
+    }
+
+    public static boolean isOnGrid(float from, float to, float gcd) {
+        float g = Math.max(1.0E-4f, gcd);
+        double delta = Math.abs(MathHelper.wrapDegrees(to - from));
+        double rem = delta % g;
+        return rem < 1.0E-3 || (g - rem) < 1.0E-3;
+    }
+
+}
