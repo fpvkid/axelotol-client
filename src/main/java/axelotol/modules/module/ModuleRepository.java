@@ -58,6 +58,7 @@ public class ModuleRepository {
             ElytraHelper.class,
             ChinaHat.class,
             Spijner.class,
+            FastXP.class,
             AutoPotion.class,
             AutoBrewing.class,
             Jesus.class,
