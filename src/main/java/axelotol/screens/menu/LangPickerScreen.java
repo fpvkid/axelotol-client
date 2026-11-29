@@ -103,7 +103,7 @@ public final class LangPickerScreen extends Screen {
             try {
                 Ui.softShadow(x, y, w, h, Ui.R_XL, a, 3f);
                 Ui.glass(x, y, w, h, Ui.R_XL, a);
-                Brand.mark(x + s(16f), y + s(16f), s(22f), a / 255f);
+                Brand.mark(x + s(14f), y + s(10f), s(39.6f), a / 255f);
                 if (text < 0.999f) captions(previous, Math.round(a * (1f - text)), -s(4f) * text);
                 captions(selected, Math.round(a * text), s(4f) * (1f - text));
                 Ui.divider(x + s(16f), y + s(52f), w - s(32f), a);

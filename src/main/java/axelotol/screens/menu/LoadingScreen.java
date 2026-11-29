@@ -84,7 +84,7 @@ public final class LoadingScreen {
         float rise = Ui.motion() ? (1f - Ease.outCubic(enter)) * 12f * u : 0f;
         float top = Ui.snap(h * 0.5f - 40f * u + rise);
 
-        float mark = 11f * u, cap = Ui.size(Ui.T_MICRO * Math.min(u, 1.12f));
+        float mark = 19.8f * u, cap = Ui.size(Ui.T_MICRO * Math.min(u, 1.12f));
         float word = Ui.BOLD_FONT.getWidth(Brand.WORDMARK, cap), brandW = mark + 5f * u + word;
         float brandX = cx - brandW * 0.5f;
         Brand.mark(brandX, top, mark, a / 255f * 0.9f);

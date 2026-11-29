@@ -221,10 +221,11 @@ public final class MainMenu extends Screen {
             Render2D.pushTransform(0f, motion.shift() * unit, vw * 0.5f, vh * 0.5f, motion.scale());
             try {
                 int a = alpha(in);
-                float titleW = s(24f) + s(10f) + Ui.boldWidth("axelotol", t(20f));
+                float markSize = s(43.2f);
+                float titleW = markSize + s(10f) + Ui.boldWidth("axelotol", t(20f));
                 float titleX = stageX + (stageW - titleW) * 0.5f;
-                Brand.mark(titleX, stageY, s(24f), in);
-                Ui.boldRow("axelotol", titleX + s(34f), stageY, s(26f), t(20f), tone(TEXT, a));
+                Brand.mark(titleX, stageY - (markSize - s(26f)) * 0.5f, markSize, in);
+                Ui.boldRow("axelotol", titleX + markSize + s(10f), stageY, s(26f), t(20f), tone(TEXT, a));
                 Backdrop.hudGlass(stageX, boxY, stageW, boxH, s(Ui.R_XL), a);
                 if (!quick.isEmpty()) {
                     Ui.titleRow(Lang.t("menu.quick"), serverX + s(4f), serverY - s(20f), s(12f), t(7f), tone(MUTED, motion.alpha(0.07f)));
