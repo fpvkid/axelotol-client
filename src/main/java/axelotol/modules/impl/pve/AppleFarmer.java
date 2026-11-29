@@ -429,7 +429,7 @@ public class AppleFarmer extends ModuleStructure {
                 movement.halt();
             }
         }
-        if (treeScanInProgress) {
+        if (treeScanInProgress && breakTarget == null) {
             releaseAttack();
             return;
         }
@@ -858,15 +858,32 @@ public class AppleFarmer extends ModuleStructure {
             }
         }
 
+        if (bestVisibleLeaves != null) {
+            BlockPos target = bestVisibleLeaves;
+            bestVisibleLeaves = null;
+            bestLeavesScore = Double.MAX_VALUE;
+            return target;
+        }
+        if (bestVisibleLog != null) {
+            BlockPos target = bestVisibleLog;
+            bestVisibleLog = null;
+            bestLogScore = Double.MAX_VALUE;
+            return target;
+        }
+
         if (treeScanCursor < totalBlocks || treeScanCandidateCursor < treeScanVisibleCandidates.size()) {
             return null;
         }
 
         treeScanInProgress = false;
         treeScanVisibleCandidates.clear();
-        if (bestVisibleLeaves != null) return bestVisibleLeaves;
-        if (bestVisibleLog != null) return bestVisibleLog;
-        return bestAnyTreeBlock;
+        if (bestVisibleLog != null && isTreeBlock(mc.world.getBlockState(bestVisibleLog).getBlock())) {
+            return bestVisibleLog;
+        }
+        if (bestAnyTreeBlock != null && isTreeBlock(mc.world.getBlockState(bestAnyTreeBlock).getBlock())) {
+            return bestAnyTreeBlock;
+        }
+        return null;
     }
 
     private BlockPos findExistingSapling(int rad) {
