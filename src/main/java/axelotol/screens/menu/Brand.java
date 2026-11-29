@@ -28,7 +28,7 @@ public final class Brand {
     public static final String WORDMARK = "Axelotol";
 
     private static final String SOURCE = "/assets/axelotol/icon-f.png";
-    private static final float MARGIN = 0.03f;
+    private static final float MARGIN = 0.11f;
 
     private static final Identifier MICROSOFT = Identifier.of("axelotol", "textures/brands/microsoft.png");
 
@@ -58,7 +58,7 @@ public final class Brand {
             registerNow(pixels, ready);
         }
 
-        int tint = UiTheme.accentLift(Math.round(a * 255f));
+        int tint = UiTheme.mix(UiTheme.accentLift(Math.round(a * 255f)), ColorUtil.applyAlpha(0xFFFFFFFF, a), 0.32f);
         Identifier id = BAKED.get(pixels);
         if (id == null) {
             bake(pixels);
@@ -173,8 +173,14 @@ public final class Brand {
                 int g = (argb >>> 8) & 0xFF;
                 int b = argb & 0xFF;
                 float luma = (0.299f * r + 0.587f * g + 0.114f * b) / 255f;
-                int v = Math.min(255, Math.round((float) Math.pow(luma, 0.82) * 255f));
-                image.setRGB(x, y, (a << 24) | (v << 16) | (v << 8) | v);
+                if (luma < 0.06f) {
+                    image.setRGB(x, y, 0);
+                    continue;
+                }
+                float boosted = Math.min(1.0f, (float) Math.pow((luma - 0.06f) / 0.94f, 0.58));
+                int outA = Math.min(255, Math.round(a * Math.min(1.0f, boosted * 1.35f)));
+                int v = Math.min(255, Math.round(boosted * 255f));
+                image.setRGB(x, y, (outA << 24) | (v << 16) | (v << 8) | v);
             }
         }
     }
