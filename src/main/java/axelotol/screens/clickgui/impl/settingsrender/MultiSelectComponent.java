@@ -8,6 +8,7 @@ import axelotol.util.ui.Spring;
 import axelotol.util.ui.Ui;
 import axelotol.util.ui.UiTheme;
 
+import java.util.ArrayList;
 import java.util.List;
 
 public class MultiSelectComponent extends AbstractSettingComponent {
@@ -17,6 +18,7 @@ public class MultiSelectComponent extends AbstractSettingComponent {
     private boolean expanded;
     private float menuScroll;
     private float menuTargetScroll;
+    private List<String> previousVisibleOptions = List.of();
 
     public MultiSelectComponent(MultiSelectSetting setting) {
         super(setting);
@@ -58,15 +60,16 @@ public class MultiSelectComponent extends AbstractSettingComponent {
 
     private String summary() {
         List<String> selected = multiSelectSetting.getSelected();
+        List<String> options = multiSelectSetting.getList();
         if (selected.isEmpty()) return axelotol.util.lang.Lang.t("common.nothing");
-        if (selected.size() == multiSelectSetting.visibleList().size()) return axelotol.util.lang.Lang.t("common.all");
+        if (selected.size() == options.size()) return axelotol.util.lang.Lang.t("common.all");
         if (selected.size() > 2) {
-            return selected.size() + " " + axelotol.util.lang.Lang.t("common.of") + " " + multiSelectSetting.visibleList().size();
+            return selected.size() + " " + axelotol.util.lang.Lang.t("common.of") + " " + options.size();
         }
         StringBuilder builder = new StringBuilder();
         for (String option : selected) {
             if (builder.length() > 0) builder.append(", ");
-            builder.append(axelotol.util.lang.LangDict.tr(option));
+            builder.append(axelotol.util.lang.LangDict.tr(multiSelectSetting.optionLabel(option)));
         }
         return builder.toString();
     }
@@ -78,6 +81,12 @@ public class MultiSelectComponent extends AbstractSettingComponent {
 
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+        List<String> visibleOptions = multiSelectSetting.visibleList();
+        if (!visibleOptions.equals(previousVisibleOptions)) {
+            previousVisibleOptions = visibleOptions;
+            menuScroll = 0f;
+            menuTargetScroll = 0f;
+        }
         expand.toward(expanded).update(delta);
         menuScroll += (menuTargetScroll - menuScroll) * Math.min(1f, delta * 16f);
         boolean headerHovered = overRow(mouseX, mouseY);
@@ -127,7 +136,7 @@ public class MultiSelectComponent extends AbstractSettingComponent {
             float btnW = (menuW - layout().scaled(6f) - gap) * 0.5f;
             float leftX = menuX + layout().scaled(3f);
             float rightX = leftX + btnW + gap;
-            boolean allOn = multiSelectSetting.getSelected().size() == multiSelectSetting.visibleList().size();
+            boolean allOn = multiSelectSetting.visibleList().stream().allMatch(multiSelectSetting::isSelected);
             boolean noneOn = multiSelectSetting.getSelected().isEmpty();
             boolean overAll = mouseX >= leftX && mouseX <= leftX + btnW && mouseY >= actY && mouseY <= actY + actH;
             boolean overClear = mouseX >= rightX && mouseX <= rightX + btnW && mouseY >= actY && mouseY <= actY + actH;
@@ -209,7 +218,11 @@ public class MultiSelectComponent extends AbstractSettingComponent {
             float rightX = leftX + btnW + gap;
             if (mouseY >= actY && mouseY <= actY + actH) {
                 if (mouseX >= leftX && mouseX <= leftX + btnW) {
-                    multiSelectSetting.setSelected(multiSelectSetting.visibleList());
+                    List<String> selected = new ArrayList<>(multiSelectSetting.getSelected());
+                    for (String option : multiSelectSetting.visibleList()) {
+                        if (!multiSelectSetting.isSelected(option)) selected.add(option);
+                    }
+                    multiSelectSetting.setSelected(selected);
                     return true;
                 }
                 if (mouseX >= rightX && mouseX <= rightX + btnW) {

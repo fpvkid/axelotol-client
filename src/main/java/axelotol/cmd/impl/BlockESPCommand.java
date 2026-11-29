@@ -83,7 +83,7 @@ public class BlockESPCommand extends Command {
     private void showList() {
         List<String> blocks = BlockESPConfig.getInstance().getBlockList();
         if (blocks.isEmpty()) {
-            warn("Список BlockESP пуст. Добавьте блок: " + CommandManager.getInstance().getPrefix() + "blockesp add minecraft:diamond_ore");
+            warn("Список BlockESP пуст. Выберите блоки в настройках BlockESP.");
             return;
         }
         String p = CommandManager.getInstance().getPrefix();
@@ -104,10 +104,7 @@ public class BlockESPCommand extends Command {
                 .filter(m -> m instanceof BlockESP)
                 .map(m -> (BlockESP) m)
                 .findFirst()
-                .ifPresent(module -> {
-                    module.getBlocksToHighlight().clear();
-                    module.getBlocksToHighlight().addAll(BlockESPConfig.getInstance().getBlocks());
-                });
+                .ifPresent(BlockESP::syncBlocksFromConfig);
     }
 
     private CompletableFuture<Suggestions> suggestBlocks(CommandContext<CommandSource> ctx, SuggestionsBuilder sb) {

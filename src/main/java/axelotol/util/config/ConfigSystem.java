@@ -87,6 +87,7 @@ public final class ConfigSystem {
 
     private void registerUnits() {
         ClientConfig.getInstance();
+        BlockESPConfig.getInstance();
         ModulesConfig.getInstance();
         GuiConfig.getInstance();
         DragConfig.getInstance();
@@ -97,7 +98,6 @@ public final class ConfigSystem {
         WayConfig.getInstance();
         MacroConfig.getInstance();
         SwapWheelConfig.getInstance();
-        BlockESPConfig.getInstance();
         AutoBrewConfig.getInstance();
     }
 

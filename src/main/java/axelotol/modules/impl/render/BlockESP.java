@@ -12,7 +12,6 @@ import net.minecraft.util.shape.VoxelShape;
 import net.minecraft.world.chunk.ChunkSection;
 import net.minecraft.world.chunk.WorldChunk;
 import axelotol.cmd.Chat;
-import axelotol.cmd.CommandManager;
 import axelotol.events.api.EventHandler;
 import axelotol.events.impl.WorldLoadEvent;
 import axelotol.events.impl.WorldRenderEvent;
@@ -21,8 +20,10 @@ import axelotol.modules.module.ModuleStructure;
 import axelotol.modules.module.category.ModuleCategory;
 import axelotol.modules.module.setting.implement.BooleanSetting;
 import axelotol.modules.module.setting.implement.ColorSetting;
+import axelotol.modules.module.setting.implement.MultiSelectSetting;
 import axelotol.modules.module.setting.implement.SelectSetting;
 import axelotol.modules.module.setting.implement.SliderSettings;
+import axelotol.modules.module.setting.implement.TextSetting;
 import axelotol.util.ColorUtil;
 import axelotol.util.lang.LangDict;
 import axelotol.util.config.impl.blockesp.BlockESPConfig;
@@ -31,10 +32,12 @@ import axelotol.util.render.shader.WaterCaustic3D;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -54,6 +57,8 @@ public class BlockESP extends ModuleStructure {
     SliderSettings range = new SliderSettings("Радиус", "Радиус поиска блоков")
             .range(8, 128)
             .setValue(32);
+    TextSetting blockSearch = new TextSetting("Поиск блоков", "Поиск по названию или ID блока");
+    MultiSelectSetting blockSelection = createBlockSelection();
     SliderSettings alpha = new SliderSettings("Прозрачность", "Плотность заливки")
             .range(0.1F, 1.0F)
             .setValue(0.42F)
@@ -87,10 +92,12 @@ public class BlockESP extends ModuleStructure {
     String styleKey;
     boolean hologram, fill;
     boolean emptyTargetsWarningShown;
+    boolean syncingBlockSelection;
 
     public BlockESP() {
         super();
-        settings(style, color, patternColor, range, alpha, speed, notifyInChat);
+        blockSelection.onChange(this::applyBlockSelection);
+        settings(style, color, patternColor, range, blockSearch, blockSelection, alpha, speed, notifyInChat);
     }
 
     public Set<String> getBlocksToHighlight() {
@@ -99,11 +106,9 @@ public class BlockESP extends ModuleStructure {
 
     @Override
     public void activate() {
-        blocksToHighlight.clear();
-        blocksToHighlight.addAll(BlockESPConfig.getInstance().getBlocks());
+        syncBlocksFromConfig();
         notifiedBlocks.clear();
         emptyTargetsWarningShown = false;
-        resetScanner(true);
     }
 
     @Override
@@ -115,9 +120,9 @@ public class BlockESP extends ModuleStructure {
 
     @EventHandler
     public void onWorldLoad(WorldLoadEvent event) {
+        syncBlocksFromConfig();
         clearRender();
         notifiedBlocks.clear();
-        resetScanner(true);
     }
 
     @EventHandler
@@ -132,8 +137,7 @@ public class BlockESP extends ModuleStructure {
             clearRender();
             resetScanner(false);
             if (!emptyTargetsWarningShown) {
-                String prefix = CommandManager.getInstance().getPrefix();
-                Chat.warn("Список BlockESP пуст. Добавьте блок: " + prefix + "blockesp add minecraft:diamond_ore");
+                Chat.warn("Список BlockESP пуст. Выберите блоки в настройках BlockESP.");
                 emptyTargetsWarningShown = true;
             }
             return;
@@ -143,6 +147,93 @@ public class BlockESP extends ModuleStructure {
         refreshTargets();
         updateScanner();
         renderHighlights();
+    }
+
+    public void syncBlocksFromConfig() {
+        List<String> configured = BlockESPConfig.getInstance().getBlockList();
+        syncingBlockSelection = true;
+        try {
+            blockSelection.setSelected(configured);
+        } finally {
+            syncingBlockSelection = false;
+        }
+        applyTargets(configured);
+    }
+
+    private void applyBlockSelection() {
+        if (syncingBlockSelection) return;
+        List<String> selected = blockSelection.getSelected().stream()
+                .filter(this::isRegisteredBlock)
+                .toList();
+        if (selected.size() != blockSelection.getSelected().size()) {
+            syncingBlockSelection = true;
+            try {
+                blockSelection.setSelected(selected);
+            } finally {
+                syncingBlockSelection = false;
+            }
+        }
+
+        BlockESPConfig config = BlockESPConfig.getInstance();
+        config.clear();
+        selected.forEach(config::addBlock);
+        applyTargets(selected);
+    }
+
+    private void applyTargets(List<String> targets) {
+        blocksToHighlight.clear();
+        blocksToHighlight.addAll(targets);
+        clearRender();
+        resetScanner(false);
+    }
+
+    private boolean isRegisteredBlock(String id) {
+        Identifier identifier = Identifier.tryParse(id);
+        if (identifier == null) return false;
+        Block block = Registries.BLOCK.get(identifier);
+        return block != Blocks.AIR && Registries.BLOCK.getId(block).equals(identifier);
+    }
+
+    private MultiSelectSetting createBlockSelection() {
+        List<BlockOption> options = new ArrayList<>();
+        Map<String, Integer> duplicateNames = new LinkedHashMap<>();
+        for (Identifier id : Registries.BLOCK.getIds()) {
+            Block block = Registries.BLOCK.get(id);
+            if (block.getDefaultState().isAir()) continue;
+            String name = block.getName().getString();
+            options.add(new BlockOption(id.toString(), name));
+            duplicateNames.merge(name.toLowerCase(Locale.ROOT), 1, Integer::sum);
+        }
+        options.sort(Comparator.comparing(BlockOption::name, String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(BlockOption::id));
+
+        List<String> labels = new ArrayList<>(options.size());
+        for (BlockOption option : options) {
+            String label = duplicateNames.get(option.name().toLowerCase(Locale.ROOT)) > 1
+                    ? option.name() + " [" + option.id() + "]"
+                    : option.name();
+            labels.add(label);
+        }
+
+        MultiSelectSetting selection = new MultiSelectSetting(
+                "Блоки", "Выберите блоки для подсветки; список фильтруется поиском выше"
+        ).value(labels.toArray(String[]::new));
+        for (int i = 0; i < options.size(); i++) {
+            BlockOption option = options.get(i);
+            String label = labels.get(i);
+            String normalizedLabel = label.toLowerCase(Locale.ROOT);
+            selection.alias(label, option.id());
+            selection.optionLabel(option.id(), label);
+            selection.optionVisible(() -> matchesBlockSearch(normalizedLabel, option.id()), label);
+        }
+        return selection;
+    }
+
+    private boolean matchesBlockSearch(String label, String id) {
+        String query = blockSearch.getText();
+        if (query == null || query.isBlank()) return true;
+        String normalizedQuery = query.toLowerCase(Locale.ROOT);
+        return label.contains(normalizedQuery) || id.toLowerCase(Locale.ROOT).contains(normalizedQuery);
     }
 
     private void refreshTargets() {
@@ -356,6 +447,9 @@ public class BlockESP extends ModuleStructure {
 
     private void notifyBlockFound(BlockPos pos, String blockName) {
         Chat.info(LangDict.tr("Найден блок") + " " + blockName + " -> " + pos.getX() + ", " + pos.getY() + ", " + pos.getZ());
+    }
+
+    private record BlockOption(String id, String name) {
     }
 
     private record SectionScan(int originX, int originY, int originZ, ChunkSection section) {

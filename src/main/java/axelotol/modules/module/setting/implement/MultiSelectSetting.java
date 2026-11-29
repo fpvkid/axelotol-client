@@ -21,6 +21,8 @@ public class MultiSelectSetting extends Setting {
     @Getter(AccessLevel.NONE)
     private final Map<String, String> aliases = new HashMap<>();
     @Getter(AccessLevel.NONE)
+    private final Map<String, String> optionLabels = new HashMap<>();
+    @Getter(AccessLevel.NONE)
     private final Map<String, Supplier<Boolean>> optionVisibility = new HashMap<>();
 
     public MultiSelectSetting(String name, String description) {
@@ -104,6 +106,15 @@ public class MultiSelectSetting extends Setting {
 
     public boolean isSelected(String name) {
         return selected.contains(aliases.getOrDefault(name, name));
+    }
+
+    public String optionLabel(String value) {
+        return optionLabels.getOrDefault(value, value);
+    }
+
+    public MultiSelectSetting optionLabel(String value, String label) {
+        optionLabels.put(value, label);
+        return this;
     }
 
     public MultiSelectSetting alias(String name, String value) {
