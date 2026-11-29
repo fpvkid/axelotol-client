@@ -1215,10 +1215,17 @@ public class ClickGui extends Screen implements IMinecraft {
     }
 
     private void renderHeader(float mouseX, float mouseY, int alpha, GuiLayout g) {
-        float mark = g.scaled(36f);
-        float brandX = windowX + g.pad + g.scaled(3f);
-        Brand.mark(brandX, windowY + g.scaled(2f), mark, alpha / 255f);
-        Ui.boldRow(Brand.WORDMARK, brandX + mark + g.scaled(5.5f), windowY, g.headerH, g.scaled(10.5f), UiTheme.text(alpha));
+        float mark = g.scaled(22f);
+        float brandX = windowX + g.pad;
+        float textX = brandX + mark + g.scaled(4f);
+        float availW = Math.max(g.scaled(20f), viewX - g.scaled(5f) - textX);
+        float wordSize = g.scaled(9.2f);
+        float rawW = Ui.boldWidth(Brand.WORDMARK, wordSize);
+        if (rawW > availW && rawW > 0f) {
+            wordSize *= (availW / rawW);
+        }
+        Brand.mark(brandX, windowY + (g.headerH - mark) * 0.5f, mark, alpha / 255f);
+        Ui.boldRow(Brand.WORDMARK, textX, windowY, g.headerH, wordSize, UiTheme.text(alpha));
         renderViewTabs(mouseX, mouseY, (int) (alpha * (1f - 0.45f * focusDim.get())), g);
 
         if (activeView != View.MANAGER) {
