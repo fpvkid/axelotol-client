@@ -141,7 +141,6 @@ public class ModuleRepository {
             Arrows.class,
             Fireflies.class,
             AspectRatio.class,
-            Baritone.class,
             AppleFarmer.class,
             AutoMiner.class,
             AutoFish.class,
@@ -149,7 +148,9 @@ public class ModuleRepository {
             WardenESP.class
     );
 
-    static final List<Class<? extends ModuleStructure>> HIDDEN_MODULES = List.of();
+    static final List<Class<? extends ModuleStructure>> HIDDEN_MODULES = List.of(
+            Baritone.class
+    );
 
     List<ModuleStructure> moduleStructures = new ArrayList<>();
     List<ModuleStructure> hiddenModules = new ArrayList<>();
