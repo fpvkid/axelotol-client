@@ -11,6 +11,7 @@ import axelotol.modules.impl.movement.*;
 import axelotol.modules.impl.player.*;
 import axelotol.modules.impl.render.*;
 import axelotol.modules.impl.cosmetics.*;
+import axelotol.modules.impl.pve.*;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -138,7 +139,13 @@ public class ModuleRepository {
             WindJump.class,
             Trails.class,
             Arrows.class,
-            Fireflies.class
+            Fireflies.class,
+            AspectRatio.class,
+            Baritone.class,
+            AppleFarmer.class,
+            AutoPotionBrewer.class,
+            AutoMiner.class,
+            AutoFish.class
     );
 
     static final List<Class<? extends ModuleStructure>> HIDDEN_MODULES = List.of();

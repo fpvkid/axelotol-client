@@ -28,6 +28,7 @@ public final class Lang {
 
         put("cat.all", "Все", "Всі", "All", "Wszystkie");
         put("cat.combat", "Бой", "Бій", "Combat", "Walka");
+        put("cat.pve", "PVE", "PVE", "PVE", "PVE");
         put("cat.movement", "Движение", "Рух", "Movement", "Ruch");
         put("cat.render", "Визуал", "Візуал", "Render", "Wizual");
         put("cat.player", "Игрок", "Гравець", "Player", "Gracz");

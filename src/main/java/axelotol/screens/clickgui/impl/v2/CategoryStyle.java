@@ -16,6 +16,7 @@ public final class CategoryStyle {
         if (category == null) return Icon.GRID;
         return switch (category) {
             case COMBAT -> Icon.COMBAT;
+            case PVE -> Icon.INVENTORY;
             case MOVEMENT -> Icon.RUN;
             case RENDER -> Icon.VISIBILITY;
             case PLAYER -> Icon.PERSON;
@@ -31,6 +32,7 @@ public final class CategoryStyle {
         if (category == null) return Lang.t("cat.all");
         return switch (category) {
             case COMBAT -> Lang.t("cat.combat");
+            case PVE -> Lang.t("cat.pve");
             case MOVEMENT -> Lang.t("cat.movement");
             case RENDER -> Lang.t("cat.render");
             case PLAYER -> Lang.t("cat.player");

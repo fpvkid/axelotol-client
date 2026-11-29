@@ -7,6 +7,7 @@ import lombok.RequiredArgsConstructor;
 @Getter
 public enum ModuleCategory {
     COMBAT("Combat"),
+    PVE("PVE"),
     MOVEMENT("Movement"),
     RENDER("Render"),
     PLAYER("Player"),

@@ -32,6 +32,7 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import axelotol.AxelotolClient;
 import axelotol.screens.hud.Drag;
@@ -117,6 +118,18 @@ public abstract class GameRendererMixin {
             AxelotolClient.getInstance().getCore().getRenderCore().close();
             axelotol.util.render.Render2D.dropCore();
         }
+    }
+
+    @ModifyArg(method = "getBasicProjectionMatrix", at = @At(value = "INVOKE", target = "Lorg/joml/Matrix4f;perspective(FFFF)Lorg/joml/Matrix4f;"), index = 1)
+    private float axelotol$modifyAspectRatio(float original) {
+        if (axelotol.util.panic.SelfDestructGuard.isActive()) {
+            return original;
+        }
+        axelotol.modules.impl.render.AspectRatio aspectRatio = axelotol.modules.impl.render.AspectRatio.getInstance();
+        if (aspectRatio != null && aspectRatio.isState()) {
+            return aspectRatio.getAspectRatio();
+        }
+        return original;
     }
 
     @ModifyExpressionValue(method = "getFov", at = @At(value = "INVOKE", target = "Ljava/lang/Integer;intValue()I", remap = false))

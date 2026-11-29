@@ -58,12 +58,13 @@ public final class Brand {
             registerNow(pixels, ready);
         }
 
+        int tint = UiTheme.accent(a);
         Identifier id = BAKED.get(pixels);
         if (id == null) {
             bake(pixels);
             Identifier fallbackId = nearestBaked(pixels);
             if (fallbackId != null) {
-                Render2D.textureSmooth(fallbackId, Ui.snap(x), Ui.snap(y), size, size, ColorUtil.applyAlpha(0xFFFFFFFF, a));
+                Render2D.textureSmooth(fallbackId, Ui.snap(x), Ui.snap(y), size, size, tint);
             } else {
                 fallbackMark(x, y, size, Math.round(a * 255f));
             }
@@ -71,7 +72,7 @@ public final class Brand {
         }
         float drawn = pixels / gs;
         Render2D.textureSmooth(id, Ui.snap(x + (size - drawn) * 0.5f), Ui.snap(y + (size - drawn) * 0.5f),
-                drawn, drawn, ColorUtil.applyAlpha(0xFFFFFFFF, a));
+                drawn, drawn, tint);
     }
 
     private static Identifier nearestBaked(int targetPixels) {

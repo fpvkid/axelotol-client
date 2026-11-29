@@ -50,7 +50,7 @@ public class ClickGui extends Screen implements IMinecraft {
     private static final long TOOLTIP_DELAY_MS = 240L;
 
     private static final ModuleCategory[] CATEGORIES = {
-            ModuleCategory.COMBAT, ModuleCategory.MOVEMENT, ModuleCategory.RENDER,
+            ModuleCategory.COMBAT, ModuleCategory.PVE, ModuleCategory.MOVEMENT, ModuleCategory.RENDER,
             ModuleCategory.PLAYER, ModuleCategory.MISC
     };
     private static final ModuleCategory[] COSMETIC_CATEGORIES = {

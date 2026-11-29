@@ -11,8 +11,12 @@ def configureSnapshot = { run ->
     if (runtimeSnapshot.root == null || !runtimeSnapshot.configured.add(run.name)) return
     def replacePaths = { String value ->
         runtimeSnapshot.replacements.each { File original, File target ->
+            String origFwd = original.absolutePath.replace('\\', '/')
+            String targFwd = target.absolutePath.replace('\\', '/')
             value = value.replace(original.absolutePath, target.absolutePath)
-                    .replace(original.absolutePath.replace('\\', '/'), target.absolutePath.replace('\\', '/'))
+                    .replace(origFwd, targFwd)
+                    .replace(original.absolutePath.replace(' ', '@@0020'), target.absolutePath.replace(' ', '@@0020'))
+                    .replace(origFwd.replace(' ', '@@0020'), targFwd.replace(' ', '@@0020'))
         }
         value
     }
@@ -23,11 +27,12 @@ def configureSnapshot = { run ->
     def args = run.internalJvmArgs.get().toList()
     args = args.collect { String argument ->
         if (!argument.startsWith('-Dfabric.dli.config=')) return replacePaths(argument)
-        File originalConfig = new File(argument.substring('-Dfabric.dli.config='.length()))
+        String rawPath = argument.substring('-Dfabric.dli.config='.length())
+        File originalConfig = new File(rawPath.replace('@@0020', ' '))
         String config = replacePaths(originalConfig.getText('UTF-8'))
         File targetConfig = new File(runtimeSnapshot.root, run.name + '-launch.cfg')
         targetConfig.setText(config, 'UTF-8')
-        return '-Dfabric.dli.config=' + targetConfig.absolutePath
+        return '-Dfabric.dli.config=' + targetConfig.absolutePath.replace(' ', '@@0020')
     }
     run.internalJvmArgs.set(args)
     // Freeze the actual JVM arguments too: Loom normally shares an arg-file path between launches.

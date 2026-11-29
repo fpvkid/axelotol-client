@@ -13,6 +13,7 @@ import net.minecraft.client.network.ClientCommandSource;
 import net.minecraft.command.CommandSource;
 import net.minecraft.text.Text;
 import axelotol.cmd.impl.AutoBrewCommand;
+import axelotol.cmd.impl.BaritoneCommand;
 import axelotol.cmd.impl.BindCommand;
 import axelotol.cmd.impl.BlockESPCommand;
 import axelotol.cmd.impl.ClearCommand;
@@ -70,6 +71,7 @@ public final class CommandManager {
     public void init() {
         register(
                 new HelpCommand(),
+                new BaritoneCommand(),
                 new ConfigCommand(),
                 new StorageCommand(),
                 new ScriptCommand(),
