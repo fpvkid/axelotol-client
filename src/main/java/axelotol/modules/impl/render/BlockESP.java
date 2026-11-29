@@ -57,7 +57,8 @@ public class BlockESP extends ModuleStructure {
     SliderSettings range = new SliderSettings("Радиус", "Радиус поиска блоков")
             .range(8, 128)
             .setValue(32);
-    TextSetting blockSearch = new TextSetting("Поиск блоков", "Поиск по названию или ID блока");
+    TextSetting blockSearch = new TextSetting("Поиск блоков", "Поиск по названию или ID блока")
+            .setApplyOnType(true);
     MultiSelectSetting blockSelection = createBlockSelection();
     SliderSettings alpha = new SliderSettings("Прозрачность", "Плотность заливки")
             .range(0.1F, 1.0F)
