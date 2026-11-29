@@ -224,11 +224,11 @@ public final class ModuleRow {
     }
 
     public static float stateWidth(GuiLayout g) {
-        return g.scaled(12f);
+        return g.scaled(20f);
     }
 
     private static float stateHeight(GuiLayout g) {
-        return g.scaled(12f);
+        return g.scaled(11f);
     }
 
     private static float tuneX(float x, float w, GuiLayout g) {
@@ -275,7 +275,7 @@ public final class ModuleRow {
         float switchW = stateWidth(g);
         float switchH = stateHeight(g);
         float sx = x + w - pad(g) - switchW;
-        state(sx, y + (h - switchH) * 0.5f, switchW, enabled, alpha, g);
+        Ui.toggle(sx, y + (h - switchH) * 0.5f, switchW, switchH, enabled, alpha);
 
         float tx = tuneX(x, w, g);
         float tune = tuneSize(g);
@@ -307,9 +307,10 @@ public final class ModuleRow {
     }
 
     public void renderState(float x, float y, float h, int alpha, boolean hovered, GuiLayout g) {
+        float switchW = stateWidth(g);
         float switchH = Math.min(h, stateHeight(g));
-        state(x, y + (h - switchH) * 0.5f, switchH, Ease.clamp01(toggle.get()), alpha, g);
-        if (hovered) Ui.hover(x, y + (h - switchH) * 0.5f, switchH, switchH, g.radiusControl, alpha, 1f);
+        Ui.toggle(x, y + (h - switchH) * 0.5f, switchW, switchH, Ease.clamp01(toggle.get()), alpha);
+        if (hovered) Ui.hover(x, y + (h - switchH) * 0.5f, switchW, switchH, switchH * 0.5f, alpha, 1f);
     }
 
     private static void state(float x, float y, float size, float on, int alpha, GuiLayout g) {

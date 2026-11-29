@@ -134,12 +134,12 @@ public final class Ui {
         if (alpha <= 0 || w <= 0f || h <= 0f) return;
         if (Render2D.isBlurEnabled() && ClientConfig.getInstance().isGuiBlur()) {
             Render2D.blur(x, y, w, h, 24f, radius, UiTheme.sheen(alpha));
-            fill(x, y, w, h, radius, UiTheme.bg(fade(alpha, 0.76f)));
+            fill(x, y, w, h, radius, UiTheme.bg(fade(alpha, 0.88f)));
         } else {
             fill(x, y, w, h, radius, UiTheme.bg(alpha));
         }
-        fill(x, y, w, h, radius, UiTheme.lift(fade(alpha, 0.02f)));
-        hairline(x, y, w, h, radius, UiTheme.lineSoft(alpha));
+        fill(x, y, w, h, radius, UiTheme.sink(fade(alpha, 0.14f)));
+        hairline(x, y, w, h, radius, UiTheme.mix(UiTheme.lineSoft(alpha), UiTheme.accent(fade(alpha, 0.45f)), 0.35f));
     }
 
     public static void plate(float x, float y, float w, float h, float radius, int alpha) {
@@ -211,8 +211,9 @@ public final class Ui {
     public static void chip(float x, float y, float w, float h, float radius, int alpha, float accentAmount) {
         if (alpha <= 2 || w <= 0f || h <= 0f) return;
         float t = Ease.clamp01(accentAmount);
-        fill(x, y, w, h, radius, UiTheme.lift(fade(alpha, 0.06f)));
-        if (t > 0.01f) fill(x, y, w, h, radius, UiTheme.accentWash(fade(alpha, t), 0.12f));
+        fill(x, y, w, h, radius, UiTheme.sink(fade(alpha, 0.35f)));
+        hairline(x, y, w, h, radius, UiTheme.mix(UiTheme.textGhost(alpha), UiTheme.accent(alpha), t * 0.75f));
+        if (t > 0.01f) fill(x, y, w, h, radius, UiTheme.accentWash(fade(alpha, t), 0.24f));
     }
 
     public static void field(float x, float y, float w, float h, float radius, int alpha,
@@ -258,16 +259,16 @@ public final class Ui {
 
     public static void sliderTrack(float x, float y, float w, float h, float progress, int alpha) {
         float radius = h * 0.5f;
-        fill(x, y, w, h, radius, UiTheme.mix(UiTheme.raisedHi(alpha), UiTheme.textGhost(alpha), 0.18f));
+        fill(x, y, w, h, radius, UiTheme.sink(fade(alpha, 0.45f)));
         float filled = Math.max(0f, Math.min(w, w * Ease.clamp01(progress)));
-        if (filled > 0.4f) fill(x, y, Math.max(h, filled), h, radius, UiTheme.accent(alpha));
+        if (filled > 0.4f) fill(x, y, Math.max(h, filled), h, radius, UiTheme.accentLift(alpha));
     }
 
     public static void sliderKnob(float centerX, float centerY, float diameter, int alpha, float lift) {
         float size = diameter;
         float half = size * 0.5f;
-        Render2D.shadow(centerX - half, centerY - half + 0.4f, size, size, UiTheme.shade(fade(alpha, 0.4f)), half, 1.2f);
-        Render2D.rect(centerX - half, centerY - half, size, size, UiTheme.knob(alpha), half);
+        Render2D.shadow(centerX - half, centerY - half + 0.4f, size, size, UiTheme.accent(fade(alpha, 0.45f)), half, 1.8f);
+        Render2D.rect(centerX - half, centerY - half, size, size, UiTheme.accentLift(alpha), half);
     }
 
     public static void progressBar(float x, float y, float w, float h, float progress, int alpha) {

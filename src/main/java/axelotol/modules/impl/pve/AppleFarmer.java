@@ -83,6 +83,7 @@ public class AppleFarmer extends ModuleStructure {
     private ItemEntity dropTarget;
     private long nextDelayMs = 140L;
     private int aimWarmupTicks = 0;
+    private long lastFrameNs = 0L;
 
     public AppleFarmer() {
         super();
@@ -516,6 +517,38 @@ public class AppleFarmer extends ModuleStructure {
 
     @EventHandler
     public void onRender(WorldRenderEvent event) {
+        if (mc.player != null && mc.world != null && mc.currentScreen == null && aimPoint != null) {
+            PveBypass.Profile profile = PveBypass.Profile.byName(bypass.getSelected());
+            long now = System.nanoTime();
+            float dt = lastFrameNs == 0L ? 0.016F
+                    : net.minecraft.util.math.MathHelper.clamp((now - lastFrameNs) / 1_000_000_000.0F, 0.001F, 0.05F);
+            lastFrameNs = now;
+
+            Angle desired = MathAngle.calculateAngle(aimPoint);
+            Angle current = MathAngle.cameraAngle();
+            Angle delta = MathAngle.calculateDelta(current, desired);
+
+            float rate = 18.0F * profile.smoothFactor;
+            float alpha = 1.0F - (float) Math.exp(-rate * dt);
+            float maxYaw = profile.maxYawStep * (dt * 20.0F);
+            float maxPitch = profile.maxPitchStep * (dt * 20.0F);
+
+            float nextYaw = current.getYaw() + net.minecraft.util.math.MathHelper.clamp(delta.getYaw() * alpha, -maxYaw, maxYaw);
+            float nextPitch = net.minecraft.util.math.MathHelper.clamp(
+                    current.getPitch() + net.minecraft.util.math.MathHelper.clamp(delta.getPitch() * alpha, -maxPitch, maxPitch),
+                    -89.5F, 89.5F
+            );
+            if (profile.smoothRotate) {
+                Angle gcd = new Angle(nextYaw, nextPitch).adjustSensitivity();
+                nextYaw = gcd.getYaw();
+                nextPitch = net.minecraft.util.math.MathHelper.clamp(gcd.getPitch(), -89.5F, 89.5F);
+            }
+            mc.player.setYaw(nextYaw);
+            mc.player.setPitch(nextPitch);
+        } else {
+            lastFrameNs = 0L;
+        }
+
         if (!highlight.isValue()) return;
         if (dropTarget != null && dropTarget.isAlive()) {
             Render3D.drawEntityESP(dropTarget, ColorUtil.getColor(255, 215, 64, 230), 2.0F, true, false);
