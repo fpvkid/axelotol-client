@@ -15,6 +15,7 @@ import axelotol.events.api.EventHandler;
 import axelotol.events.impl.WorldLoadEvent;
 import axelotol.events.impl.WorldRenderEvent;
 import axelotol.modules.impl.combat.kkkkk;
+import axelotol.modules.impl.combat.AimBot;
 import axelotol.modules.impl.combat.AutoCrystal;
 import axelotol.modules.impl.combat.TriggerBot;
 import axelotol.modules.module.FunctionRegister;
@@ -110,6 +111,11 @@ public class TargetESP extends ModuleStructure implements IMinecraft {
         hasSmoothHeight = false;
     }
 
+    private boolean isValidTarget(LivingEntity entity) {
+        return entity != null && entity.isAlive() && !entity.isRemoved()
+                && mc.world != null && mc.world.getEntityById(entity.getId()) == entity;
+    }
+
     private float getDeltaTime() {
         long currentTime = System.currentTimeMillis();
         float deltaMs = currentTime - lastFrameTime;
@@ -125,19 +131,31 @@ public class TargetESP extends ModuleStructure implements IMinecraft {
         float deltaTime = getDeltaTime();
         LivingEntity target = null;
 
-        if (kkkkk.getInstance() != null && kkkkk.getInstance().isState() && kkkkk.target != null && kkkkk.target.isAlive()) {
+        if (kkkkk.getInstance() != null && kkkkk.getInstance().isState() && isValidTarget(kkkkk.target)) {
             target = kkkkk.target;
-        } else if (AutoCrystal.getInstance() != null && AutoCrystal.getInstance().isState() && AutoCrystal.target != null && AutoCrystal.target.isAlive()) {
+        } else if (AutoCrystal.getInstance() != null && AutoCrystal.getInstance().isState() && isValidTarget(AutoCrystal.target)) {
             target = AutoCrystal.target;
-        } else if (TriggerBot.getInstance() != null && TriggerBot.getInstance().isState() && TriggerBot.getInstance().target != null && TriggerBot.getInstance().target.isAlive()) {
+        } else if (AimBot.getInstance() != null && AimBot.getInstance().isState() && isValidTarget(AimBot.getInstance().target)) {
+            target = AimBot.getInstance().target;
+        } else if (TriggerBot.getInstance() != null && TriggerBot.getInstance().isState() && isValidTarget(TriggerBot.getInstance().target)) {
             target = TriggerBot.getInstance().target;
         }
 
         if (target != null) {
+            if (lastTarget != target) {
+                smoothedPos = null;
+                hasSmoothHeight = false;
+            }
             espAnim.setDirection(Direction.FORWARDS);
             lastTarget = target;
         } else {
             espAnim.setDirection(Direction.BACKWARDS);
+            if (lastTarget != null && (lastTarget.isRemoved() || mc.world.getEntityById(lastTarget.getId()) != lastTarget)) {
+                lastTarget = null;
+                smoothedPos = null;
+                hasSmoothHeight = false;
+                return;
+            }
         }
 
         float alpha = espAnim.getOutput().floatValue();
