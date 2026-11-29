@@ -1,5 +1,6 @@
 package axelotol.modules.impl.pve;
 
+import axelotol.cmd.Chat;
 import axelotol.events.api.EventHandler;
 import axelotol.events.impl.InputEvent;
 import axelotol.events.impl.RotationUpdateEvent;
@@ -9,6 +10,7 @@ import axelotol.events.impl.WorldRenderEvent;
 import axelotol.modules.impl.combat.CombatLock;
 import axelotol.modules.impl.combat.kkkshkea.Angle;
 import axelotol.modules.impl.combat.kkkshkea.MathAngle;
+import axelotol.modules.impl.render.WardenESP;
 import axelotol.modules.module.FunctionRegister;
 import axelotol.modules.module.ModuleStructure;
 import axelotol.modules.module.category.ModuleCategory;
@@ -21,16 +23,23 @@ import axelotol.util.autobrew.AStarPathfinder;
 import axelotol.util.autobrew.BlockInteractionHelper;
 import axelotol.util.autobrew.BotMovementController;
 import axelotol.util.render.Render3D;
+import axelotol.util.repository.friend.FriendUtils;
 import axelotol.util.timer.StopWatch;
 import net.minecraft.block.Block;
 import net.minecraft.block.Blocks;
 import net.minecraft.client.gui.screen.ingame.GenericContainerScreen;
+import net.minecraft.component.DataComponentTypes;
+import net.minecraft.component.type.PotionContentsComponent;
+import net.minecraft.entity.effect.StatusEffectInstance;
+import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.mob.WardenEntity;
+import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.screen.GenericContainerScreenHandler;
 import net.minecraft.screen.slot.SlotActionType;
+import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
 import net.minecraft.util.PlayerInput;
 import net.minecraft.util.hit.BlockHitResult;
@@ -42,9 +51,13 @@ import net.minecraft.util.math.Vec3d;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
-@FunctionRegister(name = "AutoWarden", category = ModuleCategory.PVE, description = "Авто-лут сундуков Вардена на FunTime с авто-шифтом и обходом античита")
+@FunctionRegister(name = "AutoWarden", category = ModuleCategory.PVE, description = "Фулл бот под данж Вардена на FunTime: инвиз, авто-еда, авто-лив, лут по таймеру и складывание")
 public class AutoWarden extends ModuleStructure {
+
+    private static final Pattern TIMER_PATTERN = Pattern.compile("(\\d{1,2}):(\\d{2})");
 
     public final SelectSetting bypass = new SelectSetting("Обход", "Античит-профиль сервера")
             .value(PveBypass.Profile.labels())
@@ -54,16 +67,41 @@ public class AutoWarden extends ModuleStructure {
             .value("Ценное", "Всё подряд")
             .selected("Ценное");
 
-    public final SliderSettings radius = new SliderSettings("Радиус", "Дистанция поиска сундуков")
+    public final BooleanSetting autoInvis = new BooleanSetting("Авто-инвиз", "Пить или кидать зелье невидимости, если заканчивается")
+            .setValue(true);
+
+    public final BooleanSetting autoEat = new BooleanSetting("Авто-еда", "Автоматически есть при низком голоде или HP")
+            .setValue(true);
+
+    public final BooleanSetting autoLeave = new BooleanSetting("Авто-лив", "Уходить при появлении врага или критическом HP")
+            .setValue(true);
+
+    public final SelectSetting leaveAction = new SelectSetting("Режим лива", "Как уходить при опасности")
+            .value("/spawn", "/hub", "Disconnect")
+            .selected("/spawn");
+
+    public final SliderSettings enemyRadius = new SliderSettings("Радиус врагов", "Дистанция обнаружения чужих игроков")
+            .range(12, 48)
+            .setValue(24);
+
+    public final SliderSettings leaveHp = new SliderSettings("Мин. HP", "Порог HP для авто-лива")
+            .range(4, 14)
+            .setValue(7);
+
+    public final SelectSetting stashMode = new SelectSetting("Складывание", "Куда складывать лут при заполнении инвентаря")
+            .value("Выключено", "Эндер-сундук / Шалкер", "Команда /ec")
+            .selected("Эндер-сундук / Шалкер");
+
+    public final SliderSettings radius = new SliderSettings("Радиус сундуков", "Дистанция поиска сундуков")
             .range(8, 64)
-            .setValue(40);
+            .setValue(44);
 
     public final BooleanSetting autoSneak = new BooleanSetting("Авто-шифт", "Прижимать Shift рядом со скалком и Варденом")
             .setValue(true);
 
     public final SliderSettings wardenSafeDist = new SliderSettings("Дистанция Вардена", "Останавливаться, если Варден ближе")
             .range(4, 24)
-            .setValue(12);
+            .setValue(11);
 
     public final BooleanSetting highlight = new BooleanSetting("Подсветка", "Подсвечивать целевой сундук")
             .setValue(true);
@@ -72,14 +110,21 @@ public class AutoWarden extends ModuleStructure {
     private final Set<BlockPos> lootedChests = new HashSet<>();
     private final StopWatch actionTimer = new StopWatch();
     private final StopWatch repathTimer = new StopWatch();
+    private final StopWatch leaveCooldown = new StopWatch();
 
     private BlockPos chestTarget;
+    private BlockPos stashTarget;
+    private boolean stashing;
+    private boolean drinkingInvis;
+    private boolean eatingFood;
+    private int savedSlot = -1;
     private long nextDelayMs = 140L;
     private int aimTicks = 0;
 
     public AutoWarden() {
         super();
-        settings(bypass, lootMode, radius, autoSneak, wardenSafeDist, highlight);
+        settings(bypass, lootMode, autoInvis, autoEat, autoLeave, leaveAction, enemyRadius, leaveHp,
+                stashMode, radius, autoSneak, wardenSafeDist, highlight);
     }
 
     public static AutoWarden getInstance() {
@@ -90,6 +135,11 @@ public class AutoWarden extends ModuleStructure {
     public void activate() {
         lootedChests.clear();
         chestTarget = null;
+        stashTarget = null;
+        stashing = false;
+        drinkingInvis = false;
+        eatingFood = false;
+        savedSlot = -1;
         aimTicks = 0;
     }
 
@@ -97,12 +147,30 @@ public class AutoWarden extends ModuleStructure {
     public void deactivate() {
         movement.halt();
         chestTarget = null;
+        stashTarget = null;
+        stashing = false;
+        releaseUseKey();
     }
 
     @EventHandler
     public void onWorldLoad(WorldLoadEvent event) {
         lootedChests.clear();
         chestTarget = null;
+        stashTarget = null;
+        stashing = false;
+        releaseUseKey();
+    }
+
+    private void releaseUseKey() {
+        if (drinkingInvis || eatingFood) {
+            mc.options.useKey.setPressed(false);
+            if (savedSlot >= 0 && savedSlot < 9 && mc.player != null) {
+                mc.player.getInventory().setSelectedSlot(savedSlot);
+            }
+        }
+        drinkingInvis = false;
+        eatingFood = false;
+        savedSlot = -1;
     }
 
     @EventHandler
@@ -114,17 +182,17 @@ public class AutoWarden extends ModuleStructure {
         if (isWardenTooClose()) {
             movement.halt();
             if (autoSneak.isValue()) {
-                PlayerInput in = event.getInput();
                 event.setInput(new PlayerInput(false, false, false, false, false, true, false));
             }
             return;
         }
 
-        if (chestTarget != null) {
+        BlockPos walkTarget = stashing ? stashTarget : chestTarget;
+        if (walkTarget != null) {
             PveBypass.Profile profile = PveBypass.Profile.byName(bypass.getSelected());
-            Vec3d spot = BlockInteractionHelper.findVisibleSpot(chestTarget);
+            Vec3d spot = BlockInteractionHelper.findVisibleSpot(walkTarget);
             if (spot == null || mc.player.getEyePos().squaredDistanceTo(spot) > profile.reach * profile.reach) {
-                PveBypass.applyMovementOrWalk(movement, chestTarget, event);
+                PveBypass.applyMovementOrWalk(movement, walkTarget, event);
             }
         }
 
@@ -136,11 +204,19 @@ public class AutoWarden extends ModuleStructure {
 
     @EventHandler
     public void onRotation(RotationUpdateEvent event) {
-        if (mc.player == null || mc.world == null || chestTarget == null) return;
+        if (mc.player == null || mc.world == null) return;
         if (mc.currentScreen instanceof GenericContainerScreen) return;
         PveBypass.Profile profile = PveBypass.Profile.byName(bypass.getSelected());
-        Vec3d spot = BlockInteractionHelper.findVisibleSpot(chestTarget);
-        PveBypass.rotateTo(spot != null ? spot : Vec3d.ofCenter(chestTarget), profile, this);
+
+        if (drinkingInvis && findInvisSlot(true) != -1) {
+            PveBypass.rotateTo(mc.player.getEntityPos().add(0, -1.5, 0), profile, this);
+            return;
+        }
+
+        BlockPos target = stashing ? stashTarget : chestTarget;
+        if (target == null) return;
+        Vec3d spot = BlockInteractionHelper.findVisibleSpot(target);
+        PveBypass.rotateTo(spot != null ? spot : Vec3d.ofCenter(target), profile, this);
     }
 
     @EventHandler
@@ -148,10 +224,57 @@ public class AutoWarden extends ModuleStructure {
         if (mc.player == null || mc.world == null || mc.interactionManager == null) return;
         PveBypass.Profile profile = PveBypass.Profile.byName(bypass.getSelected());
 
-        // 1. Если сундук открыт — быстро и безопасно лутаем
+        // 0. Авто-лив при опасности (враг или низкое HP)
+        if (autoLeave.isValue() && checkAutoLeave()) {
+            return;
+        }
+
+        // 1. Завершение активного питья/еды
+        if (drinkingInvis || eatingFood) {
+            if (!mc.player.isUsingItem() && actionTimer.finished(250L)) {
+                releaseUseKey();
+            } else {
+                mc.options.useKey.setPressed(true);
+                return;
+            }
+        }
+
+        // 2. Авто-инвиз (если нет эффекта или осталось < 5 сек)
+        if (autoInvis.isValue() && needsInvisibility() && mc.currentScreen == null) {
+            if (tryUseInvisibility(profile)) {
+                return;
+            }
+        }
+
+        // 3. Авто-еда (голод <= 14 или HP <= 13)
+        if (autoEat.isValue() && needsFood() && mc.currentScreen == null) {
+            if (tryEatFood(profile)) {
+                return;
+            }
+        }
+
+        // 4. Работа с открытым контейнером (лут или складывание)
         if (mc.currentScreen instanceof GenericContainerScreen && mc.player.currentScreenHandler instanceof GenericContainerScreenHandler handler) {
             if (!actionTimer.finished(nextDelayMs)) return;
             int containerSlots = handler.getRows() * 9;
+
+            if (stashing) {
+                for (int i = containerSlots; i < handler.slots.size(); i++) {
+                    ItemStack stack = handler.getSlot(i).getStack();
+                    if (stack.isEmpty() || !shouldStash(stack)) continue;
+                    mc.interactionManager.clickSlot(handler.syncId, i, 0, SlotActionType.QUICK_MOVE, mc.player);
+                    actionTimer.reset();
+                    nextDelayMs = profile.nextDelayMs();
+                    return;
+                }
+                stashing = false;
+                stashTarget = null;
+                mc.player.closeHandledScreen();
+                actionTimer.reset();
+                nextDelayMs = profile.nextDelayMs() + 100L;
+                return;
+            }
+
             for (int i = 0; i < containerSlots; i++) {
                 ItemStack stack = handler.getSlot(i).getStack();
                 if (stack.isEmpty() || !shouldTake(stack)) continue;
@@ -166,16 +289,36 @@ public class AutoWarden extends ModuleStructure {
             }
             mc.player.closeHandledScreen();
             actionTimer.reset();
-            nextDelayMs = profile.nextDelayMs() + 80L;
+            nextDelayMs = profile.nextDelayMs() + 90L;
             return;
         }
+
+        // 5. Проверка переполнения инвентаря -> складывание
+        if (!"Выключено".equals(stashMode.getSelected()) && countFreeSlots() <= 3) {
+            if ("Команда /ec".equals(stashMode.getSelected())) {
+                if (actionTimer.finished(600L) && mc.player.networkHandler != null) {
+                    stashing = true;
+                    mc.player.networkHandler.sendChatCommand("ec");
+                    actionTimer.reset();
+                    nextDelayMs = 450L;
+                }
+                return;
+            }
+            stashTarget = findNearestStashContainer(Math.round(radius.getValue()));
+            if (stashTarget != null) {
+                stashing = true;
+                interactWithBlock(stashTarget, profile);
+                return;
+            }
+        }
+        stashing = false;
 
         if (isWardenTooClose()) {
             movement.halt();
             return;
         }
 
-        // 2. Поиск ближайшего нелутанного сундука
+        // 6. Поиск ближайшего сундука и проверка таймера над ним
         if (chestTarget != null && (!isChestBlock(mc.world.getBlockState(chestTarget).getBlock()) || lootedChests.contains(chestTarget))) {
             chestTarget = null;
             aimTicks = 0;
@@ -192,7 +335,22 @@ public class AutoWarden extends ModuleStructure {
             movement.navigateTo(stands.isEmpty() ? chestTarget : stands.get(0));
         }
 
-        Vec3d spot = BlockInteractionHelper.findVisibleSpot(chestTarget);
+        // Если над сундуком висит таймер (ещё закрыт) — подходим, но не открываем раньше времени!
+        if (isChestLockedByTimer(chestTarget)) {
+            double distSq = mc.player.getEyePos().squaredDistanceTo(Vec3d.ofCenter(chestTarget));
+            if (distSq > 9.0) {
+                movement.tick(2.5);
+            } else {
+                movement.halt();
+            }
+            return;
+        }
+
+        interactWithBlock(chestTarget, profile);
+    }
+
+    private void interactWithBlock(BlockPos pos, PveBypass.Profile profile) {
+        Vec3d spot = BlockInteractionHelper.findVisibleSpot(pos);
         if (spot != null && mc.player.getEyePos().squaredDistanceTo(spot) <= profile.reach * profile.reach) {
             movement.halt();
             Angle needed = MathAngle.calculateAngle(spot);
@@ -204,12 +362,143 @@ public class AutoWarden extends ModuleStructure {
                 nextDelayMs = profile.nextDelayMs() + 120L;
                 Vec3d diff = mc.player.getEyePos().subtract(spot);
                 Direction face = Direction.getFacing(diff.x, diff.y, diff.z);
-                mc.interactionManager.interactBlock(mc.player, Hand.MAIN_HAND, new BlockHitResult(spot, face, chestTarget, false));
+                mc.interactionManager.interactBlock(mc.player, Hand.MAIN_HAND, new BlockHitResult(spot, face, pos, false));
                 mc.player.swingHand(Hand.MAIN_HAND);
             }
         } else {
             movement.tick(profile.reach - 0.6);
         }
+    }
+
+    private boolean isChestLockedByTimer(BlockPos pos) {
+        String timer = WardenESP.findTimerAbove(pos);
+        if (timer == null) return false;
+        String lower = timer.toLowerCase();
+        if (lower.contains("открыт") || lower.contains("готов") || lower.contains("00:00")) {
+            return false;
+        }
+        Matcher m = TIMER_PATTERN.matcher(timer);
+        if (m.find()) {
+            int mins = Integer.parseInt(m.group(1));
+            int secs = Integer.parseInt(m.group(2));
+            return (mins * 60 + secs) > 0;
+        }
+        return lower.contains("сек") || lower.contains("закрыт");
+    }
+
+    private boolean checkAutoLeave() {
+        if (!leaveCooldown.finished(3000L)) return false;
+        boolean lowHp = mc.player.getHealth() + mc.player.getAbsorptionAmount() <= leaveHp.getValue();
+        boolean enemyNear = false;
+        double eRad = enemyRadius.getValue();
+        for (PlayerEntity p : mc.world.getPlayers()) {
+            if (p == mc.player || !p.isAlive() || p.isSpectator()) continue;
+            if (FriendUtils.isFriend(p.getName().getString())) continue;
+            if (mc.player.distanceTo(p) <= eRad) {
+                enemyNear = true;
+                break;
+            }
+        }
+        if (!lowHp && !enemyNear) return false;
+
+        leaveCooldown.reset();
+        String reason = enemyNear ? "рядом игрок" : "низкое HP";
+        Chat.warn("AutoWarden: авто-лив (" + reason + ")!");
+        switch (leaveAction.getSelected()) {
+            case "/hub" -> {
+                if (mc.player.networkHandler != null) mc.player.networkHandler.sendChatCommand("hub");
+            }
+            case "Disconnect" -> {
+                if (mc.getNetworkHandler() != null && mc.getNetworkHandler().getConnection() != null) {
+                    mc.getNetworkHandler().getConnection().disconnect(Text.of("AutoWarden: " + reason));
+                }
+            }
+            default -> {
+                if (mc.player.networkHandler != null) mc.player.networkHandler.sendChatCommand("spawn");
+            }
+        }
+        setState(false);
+        return true;
+    }
+
+    private boolean needsInvisibility() {
+        StatusEffectInstance eff = mc.player.getStatusEffect(StatusEffects.INVISIBILITY);
+        return eff == null || eff.getDuration() < 100;
+    }
+
+    private boolean tryUseInvisibility(PveBypass.Profile profile) {
+        if (!actionTimer.finished(profile.minDelayMs)) return false;
+        int splashSlot = findInvisSlot(true);
+        if (splashSlot != -1) {
+            int prev = mc.player.getInventory().getSelectedSlot();
+            mc.player.getInventory().setSelectedSlot(splashSlot);
+            mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
+            mc.player.swingHand(Hand.MAIN_HAND);
+            mc.player.getInventory().setSelectedSlot(prev);
+            actionTimer.reset();
+            nextDelayMs = profile.nextDelayMs() + 200L;
+            return true;
+        }
+        int drinkSlot = findInvisSlot(false);
+        if (drinkSlot != -1) {
+            savedSlot = mc.player.getInventory().getSelectedSlot();
+            mc.player.getInventory().setSelectedSlot(drinkSlot);
+            drinkingInvis = true;
+            mc.options.useKey.setPressed(true);
+            actionTimer.reset();
+            return true;
+        }
+        return false;
+    }
+
+    private int findInvisSlot(boolean splash) {
+        Item target = splash ? Items.SPLASH_POTION : Items.POTION;
+        for (int i = 0; i < 9; i++) {
+            ItemStack stack = mc.player.getInventory().getStack(i);
+            if (!stack.isOf(target)) continue;
+            PotionContentsComponent contents = stack.get(DataComponentTypes.POTION_CONTENTS);
+            if (contents == null) continue;
+            for (StatusEffectInstance inst : contents.getEffects()) {
+                if (inst.getEffectType().equals(StatusEffects.INVISIBILITY)) {
+                    return i;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private boolean needsFood() {
+        return mc.player.getHungerManager().getFoodLevel() <= 14 || mc.player.getHealth() <= 13.0F;
+    }
+
+    private boolean tryEatFood(PveBypass.Profile profile) {
+        if (!actionTimer.finished(profile.minDelayMs)) return false;
+        for (int i = 0; i < 9; i++) {
+            ItemStack stack = mc.player.getInventory().getStack(i);
+            if (stack.isEmpty() || !stack.contains(DataComponentTypes.FOOD)) continue;
+            savedSlot = mc.player.getInventory().getSelectedSlot();
+            mc.player.getInventory().setSelectedSlot(i);
+            eatingFood = true;
+            mc.options.useKey.setPressed(true);
+            actionTimer.reset();
+            return true;
+        }
+        return false;
+    }
+
+    private int countFreeSlots() {
+        int free = 0;
+        for (int i = 0; i < 36; i++) {
+            if (mc.player.getInventory().getStack(i).isEmpty()) free++;
+        }
+        return free;
+    }
+
+    private boolean shouldStash(ItemStack stack) {
+        if (stack.contains(DataComponentTypes.FOOD)) return false;
+        Item item = stack.getItem();
+        if (item == Items.POTION || item == Items.SPLASH_POTION || item == Items.TOTEM_OF_UNDYING) return false;
+        return shouldTake(stack);
     }
 
     private boolean shouldTake(ItemStack stack) {
@@ -254,6 +543,27 @@ public class AutoWarden extends ModuleStructure {
         return best;
     }
 
+    private BlockPos findNearestStashContainer(int rad) {
+        BlockPos origin = mc.player.getBlockPos();
+        BlockPos best = null;
+        double bestDist = Double.MAX_VALUE;
+        for (int dx = -rad; dx <= rad; dx++) {
+            for (int dy = -6; dy <= 6; dy++) {
+                for (int dz = -rad; dz <= rad; dz++) {
+                    BlockPos pos = origin.add(dx, dy, dz);
+                    Block b = mc.world.getBlockState(pos).getBlock();
+                    if (b != Blocks.ENDER_CHEST && !b.getTranslationKey().contains("shulker_box")) continue;
+                    double d = origin.getSquaredDistance(pos);
+                    if (d < bestDist) {
+                        bestDist = d;
+                        best = pos;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
     private boolean isChestBlock(Block b) {
         return b == Blocks.CHEST || b == Blocks.TRAPPED_CHEST || b == Blocks.BARREL;
     }
@@ -285,7 +595,11 @@ public class AutoWarden extends ModuleStructure {
 
     @EventHandler
     public void onRender(WorldRenderEvent event) {
-        if (!highlight.isValue() || chestTarget == null) return;
-        Render3D.drawBox(new Box(chestTarget), ColorUtil.getColor(0, 230, 210, 230), 2.0F, true, true, false);
+        if (!highlight.isValue()) return;
+        BlockPos t = stashing ? stashTarget : chestTarget;
+        if (t != null) {
+            int color = stashing ? ColorUtil.getColor(190, 110, 255, 230) : ColorUtil.getColor(0, 230, 210, 230);
+            Render3D.drawBox(new Box(t), color, 2.0F, true, true, false);
+        }
     }
 }
