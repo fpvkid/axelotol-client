@@ -134,12 +134,12 @@ public final class Ui {
         if (alpha <= 0 || w <= 0f || h <= 0f) return;
         if (Render2D.isBlurEnabled() && ClientConfig.getInstance().isGuiBlur()) {
             Render2D.blur(x, y, w, h, 24f, radius, UiTheme.sheen(alpha));
-            fill(x, y, w, h, radius, UiTheme.bg(fade(alpha, 0.88f)));
+            fill(x, y, w, h, radius, UiTheme.bg(fade(alpha, 0.93f)));
         } else {
             fill(x, y, w, h, radius, UiTheme.bg(alpha));
         }
-        fill(x, y, w, h, radius, UiTheme.sink(fade(alpha, 0.14f)));
-        hairline(x, y, w, h, radius, UiTheme.mix(UiTheme.lineSoft(alpha), UiTheme.accent(fade(alpha, 0.45f)), 0.35f));
+        fill(x, y, w, h, radius, UiTheme.sink(fade(alpha, 0.22f)));
+        outline(x, y, w, h, radius, 0.85f, UiTheme.mix(UiTheme.lineSoft(alpha), UiTheme.accent(fade(alpha, 0.55f)), 0.42f));
     }
 
     public static void plate(float x, float y, float w, float h, float radius, int alpha) {

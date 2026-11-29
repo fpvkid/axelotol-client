@@ -1231,6 +1231,8 @@ public class ClickGui extends Screen implements IMinecraft {
         if (activeView != View.MANAGER) {
             search.render(searchX, chipY, searchW, chipH, mouseX, mouseY, alpha, g);
         }
+        Ui.fill(windowX + g.pad, windowY + g.headerH - g.scaled(0.5f), windowW - g.pad * 2f, g.scaled(0.6f), 0f,
+                UiTheme.textGhost((int) (alpha * 0.45f)));
     }
 
     private void renderViewTabs(float mouseX, float mouseY, int alpha, GuiLayout g) {
@@ -1276,6 +1278,12 @@ public class ClickGui extends Screen implements IMinecraft {
     private void renderRail(float mouseX, float mouseY, int alpha, GuiLayout g) {
         boolean locked = searching();
         int tint = alpha;
+        float sbX = railX - g.scaled(3f);
+        float sbW = g.railW + g.scaled(6f);
+        float sbH = Math.max(g.scaled(40f), bodyH - g.scaled(4f));
+        Ui.fill(sbX, railY - g.scaled(2f), sbW, sbH, g.radiusCard, UiTheme.sink((int) (alpha * 0.34f)));
+        Ui.hairline(sbX, railY - g.scaled(2f), sbW, sbH, g.radiusCard, UiTheme.textGhost((int) (alpha * 0.35f)));
+
         Ui.caps(Lang.t("rail.modules"), railX + g.scaled(6f), railY + g.railPad, g.scaled(10f),
                 g.microSize, UiTheme.textGhost(tint));
 
@@ -1284,7 +1292,12 @@ public class ClickGui extends Screen implements IMinecraft {
             float lead = railSlot(railLead.get(), count, g), tail = railSlot(railTail.get(), count, g);
             float top = Math.min(lead, tail), stretch = Math.abs(lead - tail);
             float squeeze = Ui.motion() ? Math.min(g.scaled(3f), stretch * 0.04f) : 0f;
-            Ui.nav(railX + squeeze, top, g.railW - squeeze * 2f, railRowH + stretch, g.radiusRow, alpha);
+            Ui.fill(railX + squeeze, top, g.railW - squeeze * 2f, railRowH + stretch, g.radiusRow,
+                    UiTheme.accentWash(alpha, 0.22f));
+            Ui.hairline(railX + squeeze, top, g.railW - squeeze * 2f, railRowH + stretch, g.radiusRow,
+                    UiTheme.accent((int) (alpha * 0.65f)));
+            Ui.fill(railX + squeeze + g.scaled(1.5f), top + g.scaled(3.5f), g.scaled(2f),
+                    Math.max(g.scaled(4f), railRowH + stretch - g.scaled(7f)), g.scaled(1f), UiTheme.accentLift(alpha));
         }
 
         for (int i = 0; i < count; i++) {
@@ -1314,7 +1327,7 @@ public class ClickGui extends Screen implements IMinecraft {
             float near = locked || !enabled ? 0f : Ease.clamp01(1f - Math.abs(railLead.get() - i));
             int labelColor = UiTheme.mix(UiTheme.mix(UiTheme.textFaint(tint), UiTheme.text(tint), Math.max(0.2f, hover)),
                     UiTheme.text(tint), near);
-            int iconColor = UiTheme.mix(labelColor, UiTheme.iconOn(tint), near);
+            int iconColor = UiTheme.mix(labelColor, UiTheme.accentLift(tint), near);
 
             float iconX = railX + g.scaled(6f);
             railIcon(i).drawInRow(iconX, ry, rh, g.iconChip, iconColor);
