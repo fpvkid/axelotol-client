@@ -49,6 +49,7 @@ import java.util.Map;
 
 @FunctionRegister(name = "AppleFarmer", category = ModuleCategory.PVE, description = "Фулл авто-ферма яблок: сундуки, посадка, костная мука, плавная вырубка и подбор")
 public class AppleFarmer extends ModuleStructure {
+    private static final long TREE_SCAN_INTERVAL_MS = 250L;
 
     public final SelectSetting bypass = new SelectSetting("Обход", "Античит-профиль сервера")
             .value(PveBypass.Profile.labels())
@@ -87,6 +88,7 @@ public class AppleFarmer extends ModuleStructure {
     private final StopWatch actionTimer = new StopWatch();
     private final StopWatch repathTimer = new StopWatch();
     private final StopWatch targetStuckTimer = new StopWatch();
+    private final StopWatch treeScanTimer = new StopWatch();
     private final StopWatch dropStuckTimer = new StopWatch();
     private final StopWatch chestStuckTimer = new StopWatch();
     private final StopWatch notifyTimer = new StopWatch();
@@ -129,6 +131,7 @@ public class AppleFarmer extends ModuleStructure {
         ignoredDrops.clear();
         checkedChests.clear();
         targetStuckTimer.reset();
+        treeScanTimer.setMs(TREE_SCAN_INTERVAL_MS);
         dropStuckTimer.reset();
         chestStuckTimer.reset();
     }
@@ -303,7 +306,7 @@ public class AppleFarmer extends ModuleStructure {
                 dropTarget = null;
             }
             if (dropTarget == null) {
-                dropTarget = findNearestReachableDrop(rad);
+                dropTarget = findNearestDrop(rad);
                 dropStuckTimer.reset();
             }
             if (dropTarget != null) {
@@ -331,14 +334,20 @@ public class AppleFarmer extends ModuleStructure {
         // 2. Срубаем листву и ствол дерева — строго только тот блок, на который реально смотрим!
         if (breakTarget != null && !isTreeBlock(mc.world.getBlockState(breakTarget).getBlock())) {
             breakTarget = null;
+            movement.halt();
         }
         if (breakTarget != null && targetStuckTimer.finished(900L)) {
             ignoredUntil.put(breakTarget, now + 8_000L);
             breakTarget = null;
+            movement.halt();
         }
-        if (breakTarget == null) {
+        if (breakTarget == null && treeScanTimer.finished(TREE_SCAN_INTERVAL_MS)) {
+            treeScanTimer.reset();
             breakTarget = findNextTreeBlockByAngle(rad, profile);
-            targetStuckTimer.reset();
+            if (breakTarget != null) {
+                targetStuckTimer.reset();
+                movement.halt();
+            }
         }
         if (breakTarget != null) {
             placeTarget = null;
@@ -577,15 +586,13 @@ public class AppleFarmer extends ModuleStructure {
         return hit.getType() == HitResult.Type.MISS;
     }
 
-    private ItemEntity findNearestReachableDrop(int rad) {
+    private ItemEntity findNearestDrop(int rad) {
         List<ItemEntity> items = mc.world.getEntitiesByClass(
                 ItemEntity.class,
                 mc.player.getBoundingBox().expand(rad),
                 e -> e.isAlive() && !ignoredDrops.containsKey(e.getId()) && isWantedDrop(e.getStack().getItem())
         );
         return items.stream()
-                .filter(e -> hasDirectWalkSight(e.getEntityPos())
-                        || !AStarPathfinder.findPath(mc.player.getBlockPos(), e.getBlockPos()).isEmpty())
                 .min(Comparator.comparingDouble(e -> mc.player.squaredDistanceTo(e)))
                 .orElse(null);
     }
@@ -703,7 +710,9 @@ public class AppleFarmer extends ModuleStructure {
                     Block block = mc.world.getBlockState(pos).getBlock();
                     if (!isTreeBlock(block)) continue;
                     double d = mc.player.getEyePos().squaredDistanceTo(Vec3d.ofCenter(pos));
-                    Vec3d spot = BlockInteractionHelper.findVisibleSpot(pos);
+                    Vec3d spot = d <= BlockInteractionHelper.MAX_REACH * BlockInteractionHelper.MAX_REACH
+                            ? BlockInteractionHelper.findVisibleSpot(pos)
+                            : null;
                     if (spot != null) {
                         Angle a = MathAngle.calculateAngle(spot);
                         Angle delta = MathAngle.calculateDelta(cam, a);

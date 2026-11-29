@@ -187,6 +187,9 @@ public final class AStarPathfinder implements IMinecraft {
         };
 
         Vec3d center = Vec3d.ofCenter(target);
+        if (isStandable(target)) {
+            result.add(target);
+        }
         for (int dy = 1; dy >= -1; dy--) {
             for (int[] offset : ring) {
                 BlockPos candidate = target.add(offset[0], dy, offset[1]);
