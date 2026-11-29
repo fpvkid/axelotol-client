@@ -139,7 +139,7 @@ public class TriggerBot extends ModuleStructure {
 
     private LivingEntity findCameraAlignedTarget(float range, TargetFinder.EntityFilter filter, boolean throughWalls) {
         Vec3d eye = mc.player.getEyePos();
-        Vec3d look = MathAngle.cameraAngle().toVector();
+        Vec3d look = AngleConnection.INSTANCE.getRotation().toVector();
         Vec3d rayEnd = eye.add(look.multiply(range));
         LivingEntity best = null;
         double bestScore = Double.MAX_VALUE;
@@ -216,7 +216,7 @@ public class TriggerBot extends ModuleStructure {
 
     private StrikerConstructor.AttackPerpetratorConfigurable buildConfig(LivingEntity currentTarget) {
         float baseRange = effectiveReach();
-        Angle camAngle = MathAngle.cameraAngle();
+        Angle camAngle = AngleConnection.INSTANCE.getRotation();
         if (currentTarget == null || mc.player == null) {
             return new StrikerConstructor.AttackPerpetratorConfigurable(
                     null, camAngle, baseRange, attackSetting.getSelected(), null, null);

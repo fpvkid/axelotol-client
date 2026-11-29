@@ -382,7 +382,8 @@ public final class CombatLock implements IMinecraft {
             return true;
         }
         return AngleConnection.INSTANCE.isControlledByOther(kkkkk.getInstance())
-                && AngleConnection.INSTANCE.isControlledByOther(TriggerBot.getInstance());
+                && AngleConnection.INSTANCE.isControlledByOther(TriggerBot.getInstance())
+                && AngleConnection.INSTANCE.isControlledByOther(AimBot.getInstance());
     }
 
     public static boolean isServerRotationSettled(Angle target, float maxDiff) {

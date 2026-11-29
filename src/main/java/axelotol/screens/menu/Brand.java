@@ -58,7 +58,7 @@ public final class Brand {
             registerNow(pixels, ready);
         }
 
-        int tint = UiTheme.accent(a);
+        int tint = UiTheme.accentLift(Math.round(a * 255f));
         Identifier id = BAKED.get(pixels);
         if (id == null) {
             bake(pixels);
@@ -155,8 +155,27 @@ public final class Brand {
             Graphics2D convert = argb.createGraphics();
             convert.drawImage(decoded, 0, 0, null);
             convert.dispose();
+            toLuminanceMask(argb);
             master = Pixels.cropSquare(argb, MARGIN);
             return master;
+        }
+    }
+
+    private static void toLuminanceMask(BufferedImage image) {
+        int w = image.getWidth();
+        int h = image.getHeight();
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int argb = image.getRGB(x, y);
+                int a = (argb >>> 24) & 0xFF;
+                if (a == 0) continue;
+                int r = (argb >>> 16) & 0xFF;
+                int g = (argb >>> 8) & 0xFF;
+                int b = argb & 0xFF;
+                float luma = (0.299f * r + 0.587f * g + 0.114f * b) / 255f;
+                int v = Math.min(255, Math.round((float) Math.pow(luma, 0.82) * 255f));
+                image.setRGB(x, y, (a << 24) | (v << 16) | (v << 8) | v);
+            }
         }
     }
 
