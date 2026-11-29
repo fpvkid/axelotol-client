@@ -63,7 +63,7 @@ public class AppleFarmer extends ModuleStructure {
     private static final long TREE_SCAN_INTERVAL_MS = 150L;
     private static final long TARGET_STUCK_TIMEOUT_MS = 900L;
     private static final int TREE_SCAN_BLOCK_BUDGET = 2400;
-    private static final int TREE_SCAN_RAYCAST_BUDGET = 12;
+    private static final int TREE_SCAN_RAYCAST_BUDGET = 24;
     private static final int TREE_SCAN_VERTICAL_RANGE = 24;
 
     public final SelectSetting bypass = new SelectSetting("Обход", "Античит-профиль сервера")
@@ -274,6 +274,8 @@ public class AppleFarmer extends ModuleStructure {
                 aimPoint = spot;
                 PveBypass.rotateTo(aimPoint, profile, this);
             }
+        } else if (treeScanInProgress) {
+            // Hold the last aim between blocks instead of releasing and reacquiring rotation.
         } else if (placeTarget != null) {
             Vec3d spot = placeTarget.equals(farmSpot)
                     ? BlockInteractionHelper.findVisibleSpot(placeTarget)
@@ -940,6 +942,11 @@ public class AppleFarmer extends ModuleStructure {
 
     private BlockPos findNextTreeBlock(int rad) {
         BlockPos center = farmSpot != null ? farmSpot : mc.player.getBlockPos();
+        if (bestAnyTreeBlock != null
+                && !isCurrentScanTarget(mc.world.getBlockState(bestAnyTreeBlock).getBlock())) {
+            bestAnyTreeBlock = null;
+            bestAnyTreeDistance = Double.MAX_VALUE;
+        }
         if (!treeScanInProgress || treeScanRadius != rad || !center.equals(treeScanCenter)) {
             treeScanInProgress = true;
             treeScanCenter = center.toImmutable();
@@ -1222,6 +1229,9 @@ public class AppleFarmer extends ModuleStructure {
             Render3D.drawBox(new Box(chestTarget), ColorUtil.getColor(255, 165, 70, 220), 2.0F, true, false, false);
         } else if (breakTarget != null) {
             Render3D.drawBox(new Box(breakTarget), ColorUtil.getColor(95, 230, 125, 220), 2.0F, true, false, false);
+        } else if (mc.world != null && treeScanInProgress && bestAnyTreeBlock != null
+                && isCurrentScanTarget(mc.world.getBlockState(bestAnyTreeBlock).getBlock())) {
+            Render3D.drawBox(new Box(bestAnyTreeBlock), ColorUtil.getColor(95, 230, 125, 220), 2.0F, true, false, false);
         } else if (placeTarget != null) {
             Render3D.drawBox(new Box(placeTarget), ColorUtil.getColor(120, 190, 255, 220), 2.0F, true, false, false);
         }
