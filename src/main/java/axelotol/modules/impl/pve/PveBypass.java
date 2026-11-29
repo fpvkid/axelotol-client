@@ -4,11 +4,17 @@ import axelotol.modules.impl.combat.kkkshkea.Angle;
 import axelotol.modules.impl.combat.kkkshkea.AngleConfig;
 import axelotol.modules.impl.combat.kkkshkea.AngleConnection;
 import axelotol.modules.impl.combat.kkkshkea.MathAngle;
+import axelotol.events.impl.InputEvent;
 import axelotol.modules.module.ModuleStructure;
+import axelotol.util.autobrew.BotMovementController;
 import axelotol.util.math.TaskPriority;
+import axelotol.util.move.MoveUtil;
 import net.minecraft.block.BlockState;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.item.ItemStack;
+import net.minecraft.util.PlayerInput;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 
 import java.util.concurrent.ThreadLocalRandom;
@@ -91,5 +97,22 @@ public final class PveBypass {
         if (bestSlot != -1 && mc.player.getInventory().getSelectedSlot() != bestSlot) {
             mc.player.getInventory().setSelectedSlot(bestSlot);
         }
+    }
+
+    public static void applyMovementOrWalk(BotMovementController movement, BlockPos targetPos, InputEvent event) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc.player == null || targetPos == null) return;
+        if (movement != null && movement.isActive() && !movement.getPath().isEmpty()) {
+            event.setInput(movement.applyInput(event.getInput()));
+            return;
+        }
+        Vec3d diff = Vec3d.ofCenter(targetPos).subtract(mc.player.getEntityPos());
+        double horizSq = diff.x * diff.x + diff.z * diff.z;
+        if (horizSq < 0.35) return;
+        double degrees = MathHelper.wrapDegrees(MoveUtil.getDegreesRelativeToView(diff, mc.player.getYaw()));
+        boolean jump = mc.player.horizontalCollision && mc.player.isOnGround();
+        boolean sprint = mc.player.isOnGround() && Math.abs(degrees) < 45.0 && horizSq > 4.0;
+        PlayerInput base = new PlayerInput(false, false, false, false, jump, false, sprint);
+        event.setInput(MoveUtil.getDirectionalInputForDegrees(base, degrees, 18.0F));
     }
 }

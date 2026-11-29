@@ -233,8 +233,16 @@ public class Baritone extends ModuleStructure {
 
     @EventHandler
     public void onInput(InputEvent event) {
-        if (goal == GoalType.NONE || !movement.isActive()) return;
-        event.setInput(movement.applyInput(event.getInput()));
+        if (goal == GoalType.NONE) return;
+        BlockPos walkTarget = miningPos != null ? miningPos : targetPos;
+        if (walkTarget == null) return;
+        if (miningPos != null && mc.player != null) {
+            PveBypass.Profile profile = PveBypass.Profile.byName(bypass.getSelected());
+            if (mc.player.getEyePos().squaredDistanceTo(Vec3d.ofCenter(miningPos)) <= profile.reach * profile.reach) {
+                return;
+            }
+        }
+        PveBypass.applyMovementOrWalk(movement, walkTarget, event);
     }
 
     @EventHandler
@@ -326,13 +334,9 @@ public class Baritone extends ModuleStructure {
                 if (distSq <= profile.reach * profile.reach) {
                     movement.halt();
                     PveBypass.selectBestTool(state);
-                    if (actionTimer.finished(nextDelayMs)) {
-                        actionTimer.reset();
-                        nextDelayMs = Math.max(40L, profile.minDelayMs / 2);
-                        if (mc.interactionManager != null) {
-                            mc.interactionManager.updateBlockBreakingProgress(miningPos, Direction.UP);
-                            mc.player.swingHand(Hand.MAIN_HAND);
-                        }
+                    if (mc.interactionManager != null) {
+                        mc.interactionManager.updateBlockBreakingProgress(miningPos, Direction.UP);
+                        mc.player.swingHand(Hand.MAIN_HAND);
                     }
                     return;
                 }

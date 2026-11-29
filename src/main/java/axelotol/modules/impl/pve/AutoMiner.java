@@ -77,8 +77,10 @@ public class AutoMiner extends ModuleStructure {
 
     @EventHandler
     public void onInput(InputEvent event) {
-        if (movement.isActive()) {
-            event.setInput(movement.applyInput(event.getInput()));
+        if (mc.player == null || oreTarget == null) return;
+        PveBypass.Profile profile = PveBypass.Profile.byName(bypass.getSelected());
+        if (mc.player.getEyePos().squaredDistanceTo(Vec3d.ofCenter(oreTarget)) > profile.reach * profile.reach) {
+            PveBypass.applyMovementOrWalk(movement, oreTarget, event);
         }
     }
 
@@ -115,13 +117,9 @@ public class AutoMiner extends ModuleStructure {
         if (distSq <= profile.reach * profile.reach) {
             movement.halt();
             PveBypass.selectBestTool(mc.world.getBlockState(oreTarget));
-            if (actionTimer.finished(nextDelayMs)) {
-                actionTimer.reset();
-                nextDelayMs = Math.max(45L, profile.minDelayMs / 2);
-                if (mc.interactionManager != null) {
-                    mc.interactionManager.updateBlockBreakingProgress(oreTarget, Direction.UP);
-                    mc.player.swingHand(Hand.MAIN_HAND);
-                }
+            if (mc.interactionManager != null) {
+                mc.interactionManager.updateBlockBreakingProgress(oreTarget, Direction.UP);
+                mc.player.swingHand(Hand.MAIN_HAND);
             }
         } else {
             movement.tick(profile.reach - 0.5);

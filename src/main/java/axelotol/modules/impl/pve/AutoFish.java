@@ -88,8 +88,9 @@ public class AutoFish extends ModuleStructure {
         }
 
         double currentY = hook.getY();
-        boolean bite = hook.getVelocity().y < -0.045
-                || (!Double.isNaN(lastBobberY) && (lastBobberY - currentY) > 0.08);
+        boolean inWater = hook.isTouchingWater() || mc.world.getFluidState(hook.getBlockPos()).isStill();
+        boolean bite = inWater && (hook.getVelocity().y < -0.04
+                || (!Double.isNaN(lastBobberY) && (lastBobberY - currentY) > 0.06));
         lastBobberY = currentY;
 
         if (bite && timer.finished(profile.minDelayMs)) {

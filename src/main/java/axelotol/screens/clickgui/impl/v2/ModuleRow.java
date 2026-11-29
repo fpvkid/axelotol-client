@@ -257,10 +257,20 @@ public final class ModuleRow {
                              String description, boolean hint, float wave, boolean rippleOn) {
         float h = g.moduleRowH;
         float radius = g.radiusCard;
-        Ui.card(x, y, w, h, radius, alpha);
-        if (enabled > 0.01f) Ui.fill(x, y, w, h, radius, UiTheme.lift((int) (alpha * enabled * 0.10f)));
+        Ui.fill(x, y, w, h, radius, UiTheme.bg((int) (alpha * 0.88f)));
+        if (enabled > 0.01f) {
+            Ui.fill(x, y, w, h, radius, UiTheme.accentWash(alpha, enabled * 0.24f));
+        }
         Ui.row(x, y, w, h, radius, alpha, hovered, selection);
-        if (selection > 0.01f) Ui.hairline(x, y, w, h, radius, UiTheme.line((int) (alpha * selection)));
+        int idleBorder = UiTheme.textGhost((int) (alpha * (0.65f + hovered * 0.35f)));
+        int activeBorder = UiTheme.accent((int) (alpha * (0.82f + selection * 0.18f)));
+        int borderColor = UiTheme.mix(idleBorder, activeBorder, Math.max(enabled * 0.90f, selection));
+        Ui.hairline(x, y, w, h, radius, borderColor);
+        if (enabled > 0.05f) {
+            float barH = h * 0.52f;
+            Ui.fill(x + g.scaled(1.5f), y + (h - barH) * 0.5f, g.scaled(2f), barH, g.scaled(1f),
+                    UiTheme.accentLift((int) (alpha * enabled)));
+        }
 
         float switchW = stateWidth(g);
         float switchH = stateHeight(g);
@@ -272,12 +282,12 @@ public final class ModuleRow {
         float ty = y + (h - tune) * 0.5f;
         if (tuneHovered || selection > 0.02f) {
             Ui.fill(tx, ty, tune, tune, g.radiusControl,
-                    UiTheme.accentWash((int) (alpha * Math.max(selection, 0.5f)), tuneHovered ? 0.2f : 0.14f));
+                    UiTheme.accentWash((int) (alpha * Math.max(selection, 0.5f)), tuneHovered ? 0.22f : 0.14f));
         }
         int tuneColor = selection > 0.5f
                 ? UiTheme.accentLift(alpha)
-                : UiTheme.mix(UiTheme.icon((int) (alpha * 0.55f)), UiTheme.text(alpha), tuneHovered ? 1f : selection);
-        (settings ? Icon.SLIDERS : Icon.INFO).drawInBox(tx, ty, tune, tune, g.iconSm, tuneColor);
+                : UiTheme.mix(UiTheme.icon((int) (alpha * 0.65f)), UiTheme.text(alpha), tuneHovered ? 1f : selection);
+        (settings ? Icon.SETTINGS : Icon.INFO).drawInBox(tx, ty, tune, tune, g.iconSm, tuneColor);
 
         float textX = x + pad(g);
         float nameH = Math.max(g.scaled(10f), Ui.titleHeight(g.moduleNameSize));
@@ -289,7 +299,7 @@ public final class ModuleRow {
             Icon.STAR_FILL.drawInRow(right - g.iconSm, top, nameH, g.iconSm, UiTheme.iconOn(alpha));
             right -= g.iconSm + g.scaled(3f);
         }
-        int nameColor = UiTheme.mix(UiTheme.textDim(alpha), UiTheme.text(alpha), enabled);
+        int nameColor = UiTheme.mix(UiTheme.textDim(alpha), UiTheme.accentLift(alpha), enabled * 0.85f);
         Ui.titleClipRow(name, textX, top, nameH, right - textX, g.moduleNameSize, nameColor);
         int subColor = hint ? UiTheme.accentLift(alpha)
                 : UiTheme.textFaint(alpha);
@@ -303,10 +313,15 @@ public final class ModuleRow {
     }
 
     private static void state(float x, float y, float size, float on, int alpha, GuiLayout g) {
-        Ui.fill(x, y, size, size, g.radiusControl, UiTheme.mix(UiTheme.sink((int) (alpha * 0.18f)), UiTheme.accent(alpha), on));
-        Ui.hairline(x, y, size, size, g.radiusControl,
+        float pillR = size * 0.5f;
+        Ui.fill(x, y, size, size, pillR, UiTheme.mix(UiTheme.sink((int) (alpha * 0.22f)), UiTheme.accentWash(alpha, 0.35f), on));
+        Ui.hairline(x, y, size, size, pillR,
                 UiTheme.mix(UiTheme.textFaint((int) (alpha * 0.55f)), UiTheme.accent(alpha), on));
-        if (on > 0.01f) Icon.CHECK.drawInBox(x, y, size, size, g.scaled(9f), UiTheme.onAccent((int) (alpha * on)));
+        if (on > 0.01f) {
+            float dot = size * (0.42f + 0.10f * on);
+            Ui.fill(x + (size - dot) * 0.5f, y + (size - dot) * 0.5f, dot, dot, dot * 0.5f,
+                    UiTheme.accentLift((int) (alpha * on)));
+        }
     }
 
     public void renderSettings(DrawContext context, float x, float y, float w, int alpha, float reveal,

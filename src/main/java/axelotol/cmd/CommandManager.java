@@ -164,6 +164,15 @@ public final class CommandManager {
             return;
         }
 
+        if (message.startsWith("#")) {
+            axelotol.modules.impl.pve.Baritone baritone = axelotol.modules.impl.pve.Baritone.getInstance();
+            if (baritone != null && baritone.chatPrefix.isValue()) {
+                event.cancel();
+                baritone.handleCommand(message.substring(1).trim());
+                return;
+            }
+        }
+
         if (!message.startsWith(prefix)) {
             return;
         }
