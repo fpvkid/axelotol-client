@@ -26,6 +26,8 @@ import axelotol.modules.module.setting.implement.SliderSettings;
 import axelotol.util.Instance;
 import axelotol.util.math.TaskPriority;
 
+import java.util.concurrent.ThreadLocalRandom;
+
 @FunctionRegister(name = "AimBot", category = ModuleCategory.COMBAT, description = "Плавная наводка прицела на цель с обходами серверов")
 public class AimBot extends ModuleStructure {
 
@@ -66,14 +68,15 @@ public class AimBot extends ModuleStructure {
         @Override
         public Angle limitAngleChange(Angle currentAngle, Angle targetAngle, Vec3d vec3d, Entity entity) {
             Angle delta = MathAngle.calculateDelta(currentAngle, targetAngle);
-            float factor = MathHelper.clamp(smoothness.getValue() / 25.0f, 0.08f, 0.92f) * bypassSpeedScale();
+            float factor = shapedFactor(delta);
             float maxStep = bypassMaxTickStep();
             float yawStep = MathHelper.clamp(delta.getYaw() * factor, -maxStep, maxStep);
             float pitchStep = MathHelper.clamp(delta.getPitch() * factor * 0.85f, -maxStep * 0.8f, maxStep * 0.8f);
-            return new Angle(
+            Angle next = new Angle(
                     currentAngle.getYaw() + yawStep,
-                    MathHelper.clamp(currentAngle.getPitch() + pitchStep, -90f, 90f)
+                    MathHelper.clamp(currentAngle.getPitch() + pitchStep, -89.5f, 89.5f)
             );
+            return bypassUsesGcd() ? next.adjustSensitivity() : next;
         }
 
         @Override
@@ -83,7 +86,9 @@ public class AimBot extends ModuleStructure {
     };
 
     public LivingEntity target;
+    private LivingEntity pendingTarget;
     private long lastFrameNs;
+    private long targetSwitchAtMs;
 
     public AimBot() {
         settings(bypass, range, fov, smoothness, sway, targetType, walls, moveFix, silent);
@@ -96,6 +101,7 @@ public class AimBot extends ModuleStructure {
     @Override
     public void activate() {
         lastFrameNs = System.nanoTime();
+        targetSwitchAtMs = 0L;
     }
 
     @Override
@@ -110,6 +116,7 @@ public class AimBot extends ModuleStructure {
 
     private void release() {
         target = null;
+        pendingTarget = null;
         lastFrameNs = 0L;
         if (AngleConnection.INSTANCE.isControlledBy(this)) {
             AngleConnection.INSTANCE.release(this);
@@ -126,7 +133,25 @@ public class AimBot extends ModuleStructure {
             return;
         }
 
-        target = updateTarget();
+        LivingEntity next = updateTarget();
+        if (next != target) {
+            long switchDelay = bypassSwitchDelayMs();
+            if (next != null && target != null && switchDelay > 0L) {
+                if (pendingTarget != next) {
+                    pendingTarget = next;
+                    targetSwitchAtMs = System.currentTimeMillis() + switchDelay;
+                    next = target;
+                } else if (System.currentTimeMillis() < targetSwitchAtMs) {
+                    next = target;
+                } else {
+                    pendingTarget = null;
+                }
+            } else {
+                pendingTarget = null;
+            }
+        }
+        target = next;
+
         if (target == null) {
             if (AngleConnection.INSTANCE.isControlledBy(this)) {
                 AngleConnection.INSTANCE.release(this);
@@ -156,16 +181,27 @@ public class AimBot extends ModuleStructure {
         float dt = lastFrameNs == 0L ? 0.016f : MathHelper.clamp((now - lastFrameNs) / 1_000_000_000.0f, 0.001f, 0.05f);
         lastFrameNs = now;
 
+        // SpookyTime: если прицел уже наведён на хитбокс — не дёргаем камеру (выглядит как живая рука)
+        if ("SpookyTime".equals(bypass.getSelected()) && isCrosshairInsideTarget(target)) {
+            return;
+        }
+
         Angle desired = aimAngle(target);
         Angle current = MathAngle.cameraAngle();
         Angle delta = MathAngle.calculateDelta(current, desired);
+        float totalDeg = (float) Math.hypot(delta.getYaw(), delta.getPitch());
 
-        float rate = smoothness.getValue() * 1.45f * bypassSpeedScale();
+        float rate = smoothness.getValue() * 1.45f * bypassSpeedScale(totalDeg);
         float alpha = 1.0f - (float) Math.exp(-rate * dt);
 
-        float maxDegPerFrame = bypassMaxTickStep() * (dt * 20.0f) * 1.25f;
+        float maxDegPerFrame = bypassMaxTickStep() * (dt * 20.0f);
         float yawDelta = MathHelper.clamp(delta.getYaw() * alpha, -maxDegPerFrame, maxDegPerFrame);
-        float pitchDelta = MathHelper.clamp(delta.getPitch() * alpha * 0.9f, -maxDegPerFrame, maxDegPerFrame);
+        float pitchDelta = MathHelper.clamp(delta.getPitch() * alpha * bypassPitchRatio(), -maxDegPerFrame, maxDegPerFrame);
+
+        if ("SpookyTime".equals(bypass.getSelected()) && totalDeg > 2.5f) {
+            yawDelta += (ThreadLocalRandom.current().nextFloat() - 0.5f) * 0.22f;
+            pitchDelta += (ThreadLocalRandom.current().nextFloat() - 0.5f) * 0.14f;
+        }
 
         float nextYaw = current.getYaw() + yawDelta;
         float nextPitch = MathHelper.clamp(current.getPitch() + pitchDelta, -89.5f, 89.5f);
@@ -180,11 +216,25 @@ public class AimBot extends ModuleStructure {
         mc.player.setPitch(nextPitch);
     }
 
+    private boolean isCrosshairInsideTarget(LivingEntity entity) {
+        Vec3d eye = mc.player.getEyePos();
+        Vec3d look = MathAngle.cameraAngle().toVector();
+        Box contracted = entity.getBoundingBox().contract(0.06);
+        return contracted.raycast(eye, eye.add(look.multiply(range.getValue()))).isPresent();
+    }
+
     private Angle aimAngle(LivingEntity entity) {
         Box box = entity.getBoundingBox();
         double centerX = (box.minX + box.maxX) * 0.5;
         double centerZ = (box.minZ + box.maxZ) * 0.5;
         double baseY = box.minY + (box.maxY - box.minY) * 0.72;
+
+        // FunTime: лёгкое упреждение движения цели
+        if ("FunTime".equals(bypass.getSelected())) {
+            Vec3d vel = entity.getVelocity();
+            centerX += vel.x * 0.35;
+            centerZ += vel.z * 0.35;
+        }
 
         float swayAmt = sway.getValue();
         double t = System.nanoTime() * 1.0e-9;
@@ -192,8 +242,9 @@ public class AimBot extends ModuleStructure {
         double offsetY = 0.0;
         double offsetZ = 0.0;
 
-        if (swayAmt > 0.01f) {
-            double halfW = (box.maxX - box.minX) * 0.22 * (swayAmt / 1.5);
+        if (swayAmt > 0.01f && !"Обычный".equals(bypass.getSelected())) {
+            double mult = "FunTime".equals(bypass.getSelected()) ? 0.26 : 0.20;
+            double halfW = (box.maxX - box.minX) * mult * (swayAmt / 1.5);
             double halfH = (box.maxY - box.minY) * 0.14 * (swayAmt / 1.5);
             offsetX = Math.sin(t * 2.1) * halfW;
             offsetZ = Math.cos(t * 1.7) * halfW;
@@ -201,30 +252,64 @@ public class AimBot extends ModuleStructure {
         }
 
         Vec3d point = new Vec3d(
-                MathHelper.clamp(centerX + offsetX, box.minX + 0.08, box.maxX - 0.08),
-                MathHelper.clamp(baseY + offsetY, box.minY + 0.12, box.maxY - 0.1),
-                MathHelper.clamp(centerZ + offsetZ, box.minZ + 0.08, box.maxZ - 0.08)
+                MathHelper.clamp(centerX + offsetX, box.minX + 0.06, box.maxX - 0.06),
+                MathHelper.clamp(baseY + offsetY, box.minY + 0.12, box.maxY - 0.10),
+                MathHelper.clamp(centerZ + offsetZ, box.minZ + 0.06, box.maxZ - 0.06)
         );
         return MathAngle.calculateAngle(point);
     }
 
-    private float bypassSpeedScale() {
+    private float shapedFactor(Angle delta) {
+        float base = MathHelper.clamp(smoothness.getValue() / 25.0f, 0.08f, 0.92f);
+        float mag = (float) Math.hypot(delta.getYaw(), delta.getPitch());
+        return base * bypassSpeedScale(mag);
+    }
+
+    private float bypassSpeedScale(float angleDeg) {
         return switch (bypass.getSelected()) {
-            case "HolyWorld" -> 0.82f;
-            case "FunTime" -> 0.88f;
-            case "SpookyTime" -> 0.92f;
-            case "ReallyWorld" -> 0.95f;
-            default -> 1.15f;
+            case "HolyWorld" -> {
+                // Строгий ease-out: замедляется вблизи цели
+                float near = MathHelper.clamp(angleDeg / 25.0f, 0.35f, 0.90f);
+                yield 0.65f * near;
+            }
+            case "FunTime" -> {
+                // S-кривая: мягкий старт, быстрее в середине, мягкий финиш
+                float mid = angleDeg > 18.0f ? 0.95f : (0.55f + (angleDeg / 18.0f) * 0.40f);
+                yield 0.85f * mid;
+            }
+            case "SpookyTime" -> 0.82f;
+            case "ReallyWorld" -> 1.15f;
+            default -> 1.55f;
         };
     }
 
     private float bypassMaxTickStep() {
         return switch (bypass.getSelected()) {
-            case "HolyWorld" -> 16.0f;
-            case "FunTime" -> 20.0f;
-            case "SpookyTime" -> 22.0f;
-            case "ReallyWorld" -> 26.0f;
-            default -> 45.0f;
+            case "HolyWorld" -> 9.5f;
+            case "FunTime" -> 13.5f;
+            case "SpookyTime" -> 15.0f;
+            case "ReallyWorld" -> 22.0f;
+            default -> 55.0f;
+        };
+    }
+
+    private float bypassPitchRatio() {
+        return switch (bypass.getSelected()) {
+            case "HolyWorld" -> 0.72f;
+            case "FunTime" -> 0.82f;
+            case "SpookyTime" -> 0.85f;
+            case "ReallyWorld" -> 0.92f;
+            default -> 1.0f;
+        };
+    }
+
+    private long bypassSwitchDelayMs() {
+        return switch (bypass.getSelected()) {
+            case "HolyWorld" -> 180L;
+            case "FunTime" -> 120L;
+            case "SpookyTime" -> 110L;
+            case "ReallyWorld" -> 75L;
+            default -> 0L;
         };
     }
 
