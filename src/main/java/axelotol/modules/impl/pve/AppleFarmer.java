@@ -481,8 +481,12 @@ public class AppleFarmer extends ModuleStructure {
                         BlockPos hitPos = anyHit.getBlockPos();
                         if (!ignoredUntil.containsKey(hitPos)
                                 && isCurrentScanTarget(mc.world.getBlockState(hitPos).getBlock())) {
-                            breakTarget = hitPos;
-                            lookHit = anyHit;
+                            Vec3d hitSpot = BlockInteractionHelper.findVisibleSpot(hitPos);
+                            if (hitSpot != null) {
+                                breakTarget = hitPos;
+                                visibleSpot = hitSpot;
+                                lookHit = anyHit;
+                            }
                         }
                     }
                 }
@@ -490,6 +494,10 @@ public class AppleFarmer extends ModuleStructure {
                     lookHit = visibleHit(breakTarget, visibleSpot);
                 }
                 if (lookHit == null) {
+                    releaseAttack();
+                    return;
+                }
+                if (!isAimAligned(visibleSpot)) {
                     releaseAttack();
                     return;
                 }
@@ -541,6 +549,7 @@ public class AppleFarmer extends ModuleStructure {
                 return;
             }
             movement.halt();
+            if (!isAimAligned(spot)) return;
             BlockHitResult hit = visibleHit(existingSapling, spot);
             if (hit == null) return;
             if (actionTimer.finished(nextDelayMs) && selectItemSafe(Items.BONE_MEAL, profile)) {
@@ -619,6 +628,7 @@ public class AppleFarmer extends ModuleStructure {
                 return;
             }
             movement.halt();
+            if (!isAimAligned(topSpot)) return;
             BlockHitResult dirtHit = visibleHit(support, topSpot);
             if (dirtHit == null) return;
             if (actionTimer.finished(nextDelayMs) && selectItemSafe(Items.DIRT, profile)) {
@@ -649,6 +659,7 @@ public class AppleFarmer extends ModuleStructure {
             return;
         }
         movement.halt();
+        if (!isAimAligned(topSpot)) return;
         BlockHitResult hit = visibleHit(soil, topSpot);
         if (hit == null) return;
         if (actionTimer.finished(nextDelayMs) && selectSaplingSafe(profile)) {
@@ -748,6 +759,10 @@ public class AppleFarmer extends ModuleStructure {
     private BlockHitResult visibleHit(BlockPos target, Vec3d spot) {
         if (target == null || spot == null) return null;
         return new BlockHitResult(spot, BlockInteractionHelper.resolveFace(target, spot), target, false);
+    }
+
+    private boolean isAimAligned(Vec3d spot) {
+        return spot != null && BlockInteractionHelper.isAimedAt(MathAngle.calculateAngle(spot));
     }
 
     private boolean hasItemAnywhere(Item item) {
