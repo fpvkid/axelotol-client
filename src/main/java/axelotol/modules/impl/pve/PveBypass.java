@@ -109,10 +109,6 @@ public final class PveBypass {
     public static void rotateTo(Vec3d target, Profile profile, ModuleStructure owner) {
         if (target == null) return;
         Angle angle = MathAngle.calculateAngle(target);
-        if (profile == Profile.SPOOKYTIME) {
-            float jitter = (ThreadLocalRandom.current().nextFloat() - 0.5F) * 0.35F;
-            angle = new Angle(angle.getYaw() + jitter, angle.getPitch() + jitter * 0.5F);
-        }
         AngleConnection.INSTANCE.rotateTo(angle, 2, profile.angleConfig, TaskPriority.HIGH_IMPORTANCE_1, owner);
     }
 

@@ -2,6 +2,7 @@ package axelotol.modules.impl.pve;
 
 import axelotol.cmd.Chat;
 import axelotol.events.api.EventHandler;
+import axelotol.events.api.types.EventType;
 import axelotol.events.impl.InputEvent;
 import axelotol.events.impl.RotationUpdateEvent;
 import axelotol.events.impl.TickEvent;
@@ -58,6 +59,13 @@ public class AppleFarmer extends ModuleStructure {
     private enum TreeScanPhase {
         LEAVES,
         LOGS
+    }
+
+    private enum AimMode {
+        DROP,
+        CHEST,
+        BREAK,
+        PLACE
     }
 
     private static final long TREE_SCAN_INTERVAL_MS = 150L;
@@ -124,6 +132,10 @@ public class AppleFarmer extends ModuleStructure {
     private Item neededFromChest;
     private Class<? extends Item> neededToolFromChest;
     private Vec3d aimPoint;
+    private BlockPos aimBlock;
+    private AimMode aimMode;
+    private ItemEntity aimEntity;
+    private boolean aimPointFallback;
     private ItemEntity dropTarget;
     private BlockPos treeScanCenter;
     private BlockPos bestAnyTreeBlock;
@@ -159,6 +171,10 @@ public class AppleFarmer extends ModuleStructure {
         neededFromChest = null;
         neededToolFromChest = null;
         aimPoint = null;
+        aimBlock = null;
+        aimMode = null;
+        aimEntity = null;
+        aimPointFallback = false;
         dropTarget = null;
         lastFrameNs = 0L;
         holdingAttack = false;
@@ -188,6 +204,10 @@ public class AppleFarmer extends ModuleStructure {
         neededFromChest = null;
         neededToolFromChest = null;
         aimPoint = null;
+        aimBlock = null;
+        aimMode = null;
+        aimEntity = null;
+        aimPointFallback = false;
         dropTarget = null;
         lastDropDistanceSq = Double.MAX_VALUE;
         lastFrameNs = 0L;
@@ -254,35 +274,78 @@ public class AppleFarmer extends ModuleStructure {
 
     @EventHandler
     public void onRotation(RotationUpdateEvent event) {
-        if (mc.player == null || mc.world == null) return;
+        if (event.getType() != EventType.PRE || mc.player == null || mc.world == null) return;
         if (mc.currentScreen instanceof GenericContainerScreen) return;
         PveBypass.Profile profile = PveBypass.Profile.byName(bypass.getSelected());
 
         if (dropTarget != null && dropTarget.isAlive()) {
-            aimPoint = dropTarget.getEntityPos().add(0, 0.2, 0);
+            Vec3d candidate = dropTarget.getEntityPos().add(0, 0.2, 0);
+            if (aimMode != AimMode.DROP || aimEntity != dropTarget || aimPoint == null
+                    || aimPoint.squaredDistanceTo(candidate) > 0.25) {
+                aimPoint = candidate;
+            }
+            aimMode = AimMode.DROP;
+            aimBlock = null;
+            aimEntity = dropTarget;
             PveBypass.rotateTo(aimPoint, profile, this);
         } else if (chestTarget != null) {
             Vec3d spot = BlockInteractionHelper.findVisibleSpot(chestTarget);
-            aimPoint = spot != null ? spot : Vec3d.ofCenter(chestTarget);
-            PveBypass.rotateTo(aimPoint, profile, this);
+            rotateToBlock(chestTarget, spot, AimMode.CHEST, profile);
         } else if (breakTarget != null) {
             Vec3d spot = BlockInteractionHelper.findVisibleSpot(breakTarget);
-            aimPoint = spot != null ? spot : Vec3d.ofCenter(breakTarget);
-            PveBypass.rotateTo(aimPoint, profile, this);
+            rotateToBlock(breakTarget, spot, AimMode.BREAK, profile);
         } else if (placeTarget != null) {
             Vec3d spot = placeTarget.equals(farmSpot)
                     ? BlockInteractionHelper.findVisibleSpot(placeTarget)
                     : findTopSpotIfVisible(placeTarget);
-            aimPoint = spot != null ? spot : Vec3d.ofCenter(placeTarget);
-            PveBypass.rotateTo(aimPoint, profile, this);
+            rotateToBlock(placeTarget, spot, AimMode.PLACE, profile);
         } else if (treeScanInProgress) {
             // Hold the last aim between blocks instead of releasing and reacquiring rotation.
         } else {
-            aimPoint = null;
+            clearAimPoint();
             if (AngleConnection.INSTANCE.isControlledBy(this)) {
                 AngleConnection.INSTANCE.release(this);
             }
         }
+    }
+
+    private void rotateToBlock(BlockPos target, Vec3d visibleSpot, AimMode mode, PveBypass.Profile profile) {
+        boolean targetChanged = aimMode != mode || !target.equals(aimBlock);
+        boolean pointInvalid = !targetChanged && !aimPointFallback
+                && aimPoint != null && !isVisibleAimPoint(target, aimPoint);
+        if (targetChanged || aimPoint == null || pointInvalid || (aimPointFallback && visibleSpot != null)) {
+            aimBlock = target.toImmutable();
+            aimMode = mode;
+            aimEntity = null;
+            aimPointFallback = visibleSpot == null;
+            aimPoint = visibleSpot != null ? visibleSpot : Vec3d.ofCenter(target);
+        }
+        PveBypass.rotateTo(aimPoint, profile, this);
+    }
+
+    private boolean isVisibleAimPoint(BlockPos target, Vec3d point) {
+        BlockHitResult result = mc.world.raycast(new RaycastContext(
+                mc.player.getEyePos(), point,
+                RaycastContext.ShapeType.OUTLINE,
+                RaycastContext.FluidHandling.NONE,
+                mc.player));
+        return result == null || result.getType() != HitResult.Type.BLOCK || result.getBlockPos().equals(target);
+    }
+
+    private Vec3d stableInteractionSpot(BlockPos target, Vec3d currentSpot) {
+        if (target != null && aimMode != AimMode.DROP && target.equals(aimBlock)
+                && aimPoint != null && !aimPointFallback && isVisibleAimPoint(target, aimPoint)) {
+            return aimPoint;
+        }
+        return currentSpot;
+    }
+
+    private void clearAimPoint() {
+        aimPoint = null;
+        aimBlock = null;
+        aimMode = null;
+        aimEntity = null;
+        aimPointFallback = false;
     }
 
     @EventHandler
@@ -467,6 +530,7 @@ public class AppleFarmer extends ModuleStructure {
                     visibleSpot = BlockInteractionHelper.findVisibleSpot(breakTarget);
                 }
             }
+            visibleSpot = stableInteractionSpot(breakTarget, visibleSpot);
 
             if (visibleSpot != null && mc.player.getEyePos().squaredDistanceTo(visibleSpot) <= profile.reach * profile.reach) {
                 movement.halt();
@@ -539,7 +603,7 @@ public class AppleFarmer extends ModuleStructure {
                 return;
             }
 
-            Vec3d spot = BlockInteractionHelper.findVisibleSpot(existingSapling);
+            Vec3d spot = stableInteractionSpot(existingSapling, BlockInteractionHelper.findVisibleSpot(existingSapling));
             if (spot == null || mc.player.getEyePos().squaredDistanceTo(spot) > profile.reach * profile.reach) {
                 if (!movement.isActive() || repathTimer.finished(800L)) {
                     repathTimer.reset();
@@ -611,7 +675,7 @@ public class AppleFarmer extends ModuleStructure {
             farmSpot = dirtPos.up();
             BlockPos support = dirtPos.down();
             placeTarget = support;
-            Vec3d topSpot = findTopSpotIfVisible(support);
+            Vec3d topSpot = stableInteractionSpot(support, findTopSpotIfVisible(support));
             if (topSpot == null || mc.player.getEyePos().squaredDistanceTo(topSpot) > profile.reach * profile.reach) {
                 if (!movement.isActive() || repathTimer.finished(800L)) {
                     repathTimer.reset();
@@ -644,7 +708,7 @@ public class AppleFarmer extends ModuleStructure {
         placeTarget = soil;
 
         BlockPos saplingPos = soil.up();
-        Vec3d topSpot = findTopSpotIfVisible(soil);
+        Vec3d topSpot = stableInteractionSpot(soil, findTopSpotIfVisible(soil));
         if (topSpot == null || mc.player.getEyePos().squaredDistanceTo(topSpot) > profile.reach * profile.reach) {
             if (!movement.isActive() || repathTimer.finished(800L)) {
                 repathTimer.reset();
