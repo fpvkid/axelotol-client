@@ -53,6 +53,11 @@ import java.util.Map;
 
 @FunctionRegister(name = "AppleFarmer", category = ModuleCategory.PVE, description = "Фулл авто-ферма яблок: сундуки, посадка, костная мука, плавная вырубка и подбор")
 public class AppleFarmer extends ModuleStructure {
+    private enum TreeScanPhase {
+        LEAVES,
+        LOGS
+    }
+
     private static final long TREE_SCAN_INTERVAL_MS = 500L;
     private static final int TREE_SCAN_BLOCK_BUDGET = 1200;
     private static final int TREE_SCAN_RAYCAST_BUDGET = 12;
@@ -128,6 +133,7 @@ public class AppleFarmer extends ModuleStructure {
     private int treeScanCursor;
     private int treeScanCandidateCursor;
     private boolean treeScanInProgress;
+    private TreeScanPhase treeScanPhase = TreeScanPhase.LEAVES;
     private long nextDelayMs = 140L;
     private long lastFrameNs = 0L;
     private boolean holdingAttack = false;
@@ -158,6 +164,7 @@ public class AppleFarmer extends ModuleStructure {
         lastDropDistanceSq = Double.MAX_VALUE;
         targetStuckTimer.reset();
         resetTreeScan();
+        treeScanPhase = TreeScanPhase.LEAVES;
         treeScanTimer.setMs(TREE_SCAN_INTERVAL_MS);
         dropStuckTimer.reset();
         chestStuckTimer.reset();
@@ -421,8 +428,17 @@ public class AppleFarmer extends ModuleStructure {
             }
             breakTarget = findNextTreeBlockByAngle(rad);
             if (!treeScanInProgress && breakTarget == null) {
-                treeScanTimer.reset();
-                farmSpot = null;
+                if (treeScanPhase == TreeScanPhase.LEAVES && chopLogs.isValue()) {
+                    treeScanPhase = TreeScanPhase.LOGS;
+                    resetTreeScan();
+                    treeScanCenter = null;
+                    treeScanInProgress = true;
+                    treeScanTimer.reset();
+                } else {
+                    treeScanPhase = TreeScanPhase.LEAVES;
+                    treeScanTimer.reset();
+                    farmSpot = null;
+                }
             }
             if (breakTarget != null) {
                 targetStuckTimer.reset();
@@ -458,7 +474,8 @@ public class AppleFarmer extends ModuleStructure {
                     BlockHitResult anyHit = raycastActive(profile.reach);
                     if (anyHit != null && anyHit.getType() == HitResult.Type.BLOCK) {
                         BlockPos hitPos = anyHit.getBlockPos();
-                        if (!ignoredUntil.containsKey(hitPos) && isTreeBlock(mc.world.getBlockState(hitPos).getBlock())) {
+                        if (!ignoredUntil.containsKey(hitPos)
+                                && isCurrentScanTarget(mc.world.getBlockState(hitPos).getBlock())) {
                             breakTarget = hitPos;
                             targetStuckTimer.reset();
                             lookHit = anyHit;
@@ -530,7 +547,7 @@ public class AppleFarmer extends ModuleStructure {
             if (hit == null) return;
             if (actionTimer.finished(nextDelayMs) && selectItemSafe(Items.BONE_MEAL, profile)) {
                 actionTimer.reset();
-                nextDelayMs = profile.nextDelayMs();
+                nextDelayMs = profile.minDelayMs;
                 mc.interactionManager.interactBlock(mc.player, Hand.MAIN_HAND, hit);
                 mc.player.swingHand(Hand.MAIN_HAND);
             }
@@ -717,7 +734,8 @@ public class AppleFarmer extends ModuleStructure {
         ));
         if (hit.getType() == HitResult.Type.BLOCK) {
             BlockPos hitPos = hit.getBlockPos();
-            if (!ignoredUntil.containsKey(hitPos) && isTreeBlock(mc.world.getBlockState(hitPos).getBlock())) {
+            if (!ignoredUntil.containsKey(hitPos)
+                    && isCurrentScanTarget(mc.world.getBlockState(hitPos).getBlock())) {
                 return hitPos;
             }
         }
@@ -800,7 +818,7 @@ public class AppleFarmer extends ModuleStructure {
             treeScanCenter = center.toImmutable();
             treeScanCamera = MathAngle.cameraAngle();
             treeScanRadius = rad;
-            treeScanMaxY = mc.player.getBlockY() + 5;
+            treeScanMaxY = mc.player.getBlockY() + TREE_SCAN_VERTICAL_RANGE - 4;
             treeScanCursor = 0;
             treeScanCandidateCursor = 0;
             treeScanVisibleCandidates.clear();
@@ -824,7 +842,7 @@ public class AppleFarmer extends ModuleStructure {
             if (pos.getY() > treeScanMaxY || ignoredUntil.containsKey(pos)) continue;
 
             Block block = mc.world.getBlockState(pos).getBlock();
-            if (!isTreeBlock(block)) continue;
+            if (!isCurrentScanTarget(block)) continue;
 
             double distance = mc.player.getEyePos().squaredDistanceTo(Vec3d.ofCenter(pos));
             if (distance < bestAnyTreeDistance) {
@@ -841,7 +859,7 @@ public class AppleFarmer extends ModuleStructure {
                 && raycasts++ < TREE_SCAN_RAYCAST_BUDGET) {
             BlockPos pos = treeScanVisibleCandidates.get(treeScanCandidateCursor++);
             Block block = mc.world.getBlockState(pos).getBlock();
-            if (!isTreeBlock(block)) continue;
+            if (!isCurrentScanTarget(block)) continue;
             Vec3d spot = BlockInteractionHelper.findVisibleSpot(pos);
             if (spot == null) continue;
 
@@ -849,22 +867,22 @@ public class AppleFarmer extends ModuleStructure {
             Angle angle = MathAngle.calculateAngle(spot);
             Angle delta = MathAngle.calculateDelta(treeScanCamera, angle);
             double score = Math.hypot(delta.getYaw(), delta.getPitch()) + Math.sqrt(distance) * 4.0;
-            if (isLeaves(block) && score < bestLeavesScore) {
+            if (treeScanPhase == TreeScanPhase.LEAVES && score < bestLeavesScore) {
                 bestLeavesScore = score;
                 bestVisibleLeaves = pos;
-            } else if (chopLogs.isValue() && isLog(block) && score < bestLogScore) {
+            } else if (treeScanPhase == TreeScanPhase.LOGS && score < bestLogScore) {
                 bestLogScore = score;
                 bestVisibleLog = pos;
             }
         }
 
-        if (bestVisibleLeaves != null) {
+        if (treeScanPhase == TreeScanPhase.LEAVES && bestVisibleLeaves != null) {
             BlockPos target = bestVisibleLeaves;
             bestVisibleLeaves = null;
             bestLeavesScore = Double.MAX_VALUE;
             return target;
         }
-        if (bestVisibleLog != null) {
+        if (treeScanPhase == TreeScanPhase.LOGS && bestVisibleLog != null) {
             BlockPos target = bestVisibleLog;
             bestVisibleLog = null;
             bestLogScore = Double.MAX_VALUE;
@@ -877,13 +895,19 @@ public class AppleFarmer extends ModuleStructure {
 
         treeScanInProgress = false;
         treeScanVisibleCandidates.clear();
-        if (bestVisibleLog != null && isTreeBlock(mc.world.getBlockState(bestVisibleLog).getBlock())) {
+        if (bestVisibleLog != null && isCurrentScanTarget(mc.world.getBlockState(bestVisibleLog).getBlock())) {
             return bestVisibleLog;
         }
-        if (bestAnyTreeBlock != null && isTreeBlock(mc.world.getBlockState(bestAnyTreeBlock).getBlock())) {
+        if (bestAnyTreeBlock != null && isCurrentScanTarget(mc.world.getBlockState(bestAnyTreeBlock).getBlock())) {
             return bestAnyTreeBlock;
         }
         return null;
+    }
+
+    private boolean isCurrentScanTarget(Block block) {
+        return treeScanPhase == TreeScanPhase.LEAVES
+                ? isLeaves(block)
+                : chopLogs.isValue() && isLog(block);
     }
 
     private BlockPos findExistingSapling(int rad) {
