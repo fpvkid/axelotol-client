@@ -51,7 +51,7 @@ public final class Brand {
         if (a <= 0.004f || size <= 1f) return;
 
         float gs = Render2D.getFixedGuiScale();
-        int pixels = Math.max(8, Math.round(size * gs));
+        int pixels = Math.max(32, Math.round(size * gs * 2f));
 
         byte[] ready = READY_PNG.remove(pixels);
         if (ready != null) {
@@ -70,9 +70,7 @@ public final class Brand {
             }
             return;
         }
-        float drawn = pixels / gs;
-        Render2D.textureSmooth(id, Ui.snap(x + (size - drawn) * 0.5f), Ui.snap(y + (size - drawn) * 0.5f),
-                drawn, drawn, tint);
+        Render2D.textureSmooth(id, Ui.snap(x), Ui.snap(y), size, size, tint);
     }
 
     private static Identifier nearestBaked(int targetPixels) {
