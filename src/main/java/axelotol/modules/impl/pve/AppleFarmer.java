@@ -271,8 +271,6 @@ public class AppleFarmer extends ModuleStructure {
                 aimPoint = spot;
                 PveBypass.rotateTo(aimPoint, profile, this);
             }
-        } else if (treeScanInProgress) {
-            // Hold the last aim between blocks instead of releasing and reacquiring rotation.
         } else if (placeTarget != null) {
             Vec3d spot = placeTarget.equals(farmSpot)
                     ? BlockInteractionHelper.findVisibleSpot(placeTarget)
@@ -281,6 +279,8 @@ public class AppleFarmer extends ModuleStructure {
                 aimPoint = spot;
                 PveBypass.rotateTo(aimPoint, profile, this);
             }
+        } else if (treeScanInProgress) {
+            // Hold the last aim between blocks instead of releasing and reacquiring rotation.
         } else {
             aimPoint = null;
             if (AngleConnection.INSTANCE.isControlledBy(this)) {
@@ -456,7 +456,8 @@ public class AppleFarmer extends ModuleStructure {
                 movement.halt();
             }
         }
-        if (treeScanInProgress && breakTarget == null) {
+        if (treeScanInProgress && breakTarget == null && findExistingSapling(rad) == null) {
+            placeTarget = null;
             releaseAttack();
             return;
         }
