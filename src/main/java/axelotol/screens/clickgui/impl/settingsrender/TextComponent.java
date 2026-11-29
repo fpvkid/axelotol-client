@@ -156,7 +156,6 @@ public class TextComponent extends AbstractSettingComponent {
             else if (!text.isEmpty()) text = text.substring(0, text.offsetByCodePoints(text.length(), -1));
             selected = false;
             caretOrigin = System.currentTimeMillis();
-            applyWhileTyping();
             return true;
         }
         if (control && keyCode == GLFW.GLFW_KEY_V) {
@@ -183,11 +182,6 @@ public class TextComponent extends AbstractSettingComponent {
         selected = false;
         String next = text + value;
         text = secret() && next.length() > 128 ? next.substring(0, 128) : next;
-        applyWhileTyping();
-    }
-
-    private void applyWhileTyping() {
-        if (textSetting.isApplyOnType()) apply();
     }
 
     private boolean apply() {

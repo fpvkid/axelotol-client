@@ -14,7 +14,6 @@ import java.util.function.Supplier;
 public class TextSetting extends Setting {
     private String text, defaultText = "";
     private boolean defaultCaptured;
-    private boolean applyOnType;
     private int min, max;
 
     public TextSetting(String name, String description) {

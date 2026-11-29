@@ -516,6 +516,8 @@ final class LangSettings {
         t("Заливка", "Заливка", "Fill", "Wypełnienie");
         t("Зачарования", "Зачарування", "Enchants", "Zaklęcia");
         t("Нет зачарований", "Немає зачарувань", "No enchantments", "Brak zaklęć");
+        t("Поиск блоков", "Пошук блоків", "Search blocks", "Szukaj bloków");
+        t("Ничего не найдено", "Нічого не знайдено", "Nothing found", "Nie znaleziono");
         t("Звезда", "Зірка", "Star", "Gwiazda");
         t("Звезда 2", "Зірка 2", "Star 2", "Gwiazda 2");
     }

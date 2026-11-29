@@ -23,7 +23,6 @@ import axelotol.modules.module.setting.implement.ColorSetting;
 import axelotol.modules.module.setting.implement.MultiSelectSetting;
 import axelotol.modules.module.setting.implement.SelectSetting;
 import axelotol.modules.module.setting.implement.SliderSettings;
-import axelotol.modules.module.setting.implement.TextSetting;
 import axelotol.util.ColorUtil;
 import axelotol.util.lang.LangDict;
 import axelotol.util.config.impl.blockesp.BlockESPConfig;
@@ -37,7 +36,6 @@ import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -57,8 +55,6 @@ public class BlockESP extends ModuleStructure {
     SliderSettings range = new SliderSettings("Радиус", "Радиус поиска блоков")
             .range(8, 128)
             .setValue(32);
-    TextSetting blockSearch = new TextSetting("Поиск блоков", "Поиск по названию или ID блока")
-            .setApplyOnType(true);
     MultiSelectSetting blockSelection = createBlockSelection();
     SliderSettings alpha = new SliderSettings("Прозрачность", "Плотность заливки")
             .range(0.1F, 1.0F)
@@ -98,7 +94,7 @@ public class BlockESP extends ModuleStructure {
     public BlockESP() {
         super();
         blockSelection.onChange(this::applyBlockSelection);
-        settings(style, color, patternColor, range, blockSearch, blockSelection, alpha, speed, notifyInChat);
+        settings(style, color, patternColor, range, blockSelection, alpha, speed, notifyInChat);
     }
 
     public Set<String> getBlocksToHighlight() {
@@ -217,24 +213,15 @@ public class BlockESP extends ModuleStructure {
         }
 
         MultiSelectSetting selection = new MultiSelectSetting(
-                "Блоки", "Выберите блоки для подсветки; список фильтруется поиском выше"
-        ).value(labels.toArray(String[]::new));
+                "Блоки", "Выберите блоки для подсветки или найдите их по названию и ID"
+        ).value(labels.toArray(String[]::new)).searchable();
         for (int i = 0; i < options.size(); i++) {
             BlockOption option = options.get(i);
             String label = labels.get(i);
-            String normalizedLabel = label.toLowerCase(Locale.ROOT);
             selection.alias(label, option.id());
             selection.optionLabel(option.id(), label);
-            selection.optionVisible(() -> matchesBlockSearch(normalizedLabel, option.id()), label);
         }
         return selection;
-    }
-
-    private boolean matchesBlockSearch(String label, String id) {
-        String query = blockSearch.getText();
-        if (query == null || query.isBlank()) return true;
-        String normalizedQuery = query.toLowerCase(Locale.ROOT);
-        return label.contains(normalizedQuery) || id.toLowerCase(Locale.ROOT).contains(normalizedQuery);
     }
 
     private void refreshTargets() {

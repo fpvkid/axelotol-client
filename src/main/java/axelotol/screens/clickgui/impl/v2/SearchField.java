@@ -107,6 +107,11 @@ public final class SearchField {
 
     public void render(float x, float y, float w, float h, float mouseX, float mouseY, int alpha,
                        String placeholder, GuiLayout g) {
+        render(x, y, w, h, mouseX, mouseY, alpha, placeholder, g, true);
+    }
+
+    public void render(float x, float y, float w, float h, float mouseX, float mouseY, int alpha,
+                       String placeholder, GuiLayout g, boolean showShortcut) {
         if (alpha <= 2) return;
 
         float focus = focusAnim.get();
@@ -125,7 +130,7 @@ public final class SearchField {
         float textX = iconX + iconSize + g.scaled(4f);
         float textRight = x + w - g.scaled(4f) - clearSlot * clearAnim.get();
         float textSize = g.settingValueSize;
-        if (w > g.scaled(96f)) {
+        if (showShortcut && w > g.scaled(96f)) {
             float hintW = Ui.titleWidth("Ctrl+F", g.microSize) + g.scaled(7f);
             float hintH = Math.min(h - g.scaled(4f), g.scaled(12f));
             float hintX = textRight - hintW, hintY = y + (h - hintH) * 0.5f;

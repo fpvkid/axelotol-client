@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Supplier;
 
@@ -17,6 +18,8 @@ import java.util.function.Supplier;
 public class MultiSelectSetting extends Setting {
     private List<String> list, selected = new ArrayList<>(), defaultSelected = List.of();
     private boolean defaultCaptured;
+    private boolean searchable;
+    private String searchQuery = "";
     private int revision;
     @Getter(AccessLevel.NONE)
     private final Map<String, String> aliases = new HashMap<>();
@@ -31,6 +34,11 @@ public class MultiSelectSetting extends Setting {
 
     public MultiSelectSetting value(String... settings) {
         list = Arrays.asList(settings);
+        return this;
+    }
+
+    public MultiSelectSetting searchable() {
+        searchable = true;
         return this;
     }
 
@@ -100,8 +108,20 @@ public class MultiSelectSetting extends Setting {
     }
 
     public List<String> visibleList() {
-        if (optionVisibility.isEmpty()) return list;
-        return list.stream().filter(o -> optionVisibility.getOrDefault(o, () -> true).get()).toList();
+        if (list == null) return List.of();
+        String query = searchable ? searchQuery.trim().toLowerCase(Locale.ROOT) : "";
+        return list.stream()
+                .filter(o -> optionVisibility.getOrDefault(o, () -> true).get())
+                .filter(o -> matchesSearch(o, query))
+                .toList();
+    }
+
+    private boolean matchesSearch(String option, String query) {
+        if (query.isEmpty()) return true;
+        String value = aliases.getOrDefault(option, option);
+        String label = optionLabels.getOrDefault(value, optionLabels.getOrDefault(option, option));
+        return label.toLowerCase(Locale.ROOT).contains(query)
+                || value.toLowerCase(Locale.ROOT).contains(query);
     }
 
     public boolean isSelected(String name) {

@@ -2,7 +2,9 @@ package axelotol.screens.clickgui.impl.settingsrender;
 
 import net.minecraft.client.gui.DrawContext;
 import axelotol.modules.module.setting.implement.MultiSelectSetting;
+import axelotol.screens.clickgui.impl.v2.SearchField;
 import axelotol.util.interfaces.AbstractSettingComponent;
+import axelotol.util.lang.LangDict;
 import axelotol.util.render.icon.Icon;
 import axelotol.util.ui.Spring;
 import axelotol.util.ui.Ui;
@@ -19,6 +21,7 @@ public class MultiSelectComponent extends AbstractSettingComponent {
     private float menuScroll;
     private float menuTargetScroll;
     private List<String> previousVisibleOptions = List.of();
+    private final SearchField searchField = new SearchField();
 
     public MultiSelectComponent(MultiSelectSetting setting) {
         super(setting);
@@ -38,11 +41,17 @@ public class MultiSelectComponent extends AbstractSettingComponent {
     }
 
     private float optionsHeight() {
-        return multiSelectSetting.visibleList().size() * optionHeight();
+        int count = multiSelectSetting.visibleList().size();
+        if (count == 0 && multiSelectSetting.isSearchable() && !searchField.isEmpty()) return optionHeight();
+        return count * optionHeight();
+    }
+
+    private float searchHeight() {
+        return multiSelectSetting.isSearchable() ? layout().scaled(13f) : 0f;
     }
 
     private float menuHeight() {
-        return actionsHeight() + optionsHeight() + menuPad() * 2f;
+        return searchHeight() + actionsHeight() + optionsHeight() + menuPad() * 2f;
     }
 
     private float visibleMenuHeight() {
@@ -88,6 +97,7 @@ public class MultiSelectComponent extends AbstractSettingComponent {
             menuTargetScroll = 0f;
         }
         expand.toward(expanded).update(delta);
+        searchField.update(delta);
         menuScroll += (menuTargetScroll - menuScroll) * Math.min(1f, delta * 16f);
         boolean headerHovered = overRow(mouseX, mouseY);
         float hover = updateHover(headerHovered);
@@ -128,9 +138,19 @@ public class MultiSelectComponent extends AbstractSettingComponent {
         Ui.clipStart(menuX, menuY, menuW, visH * progress);
         Ui.card(menuX, menuY, menuW, visH, layout().radiusRow, alpha());
 
-        float listTop = menuY + menuPad() + actionsHeight();
+        float searchTop = menuY + menuPad();
+        float searchH = searchHeight();
+        if (searchH > 0f) {
+            float fieldH = Math.max(0f, searchH - layout().scaled(2f));
+            searchField.render(menuX + layout().scaled(3f), searchTop + layout().scaled(1f),
+                    menuW - layout().scaled(6f), fieldH, mouseX, mouseY, alpha(),
+                    LangDict.tr("Поиск блоков"), layout(), false);
+        }
+
+        float actionsTop = searchTop + searchH;
+        float listTop = actionsTop + actionsHeight();
         if (hasActions()) {
-            float actY = menuY + menuPad();
+            float actY = actionsTop;
             float actH = actionsHeight() - layout().scaled(2f);
             float gap = layout().scaled(2.5f);
             float btnW = (menuW - layout().scaled(6f) - gap) * 0.5f;
@@ -150,12 +170,12 @@ public class MultiSelectComponent extends AbstractSettingComponent {
                     layout().metaSize, noneOn ? UiTheme.textGhost(alpha()) : UiTheme.textDim(alpha()));
         }
 
-        float listVisH = visH - menuPad() * 2f - actionsHeight();
+        float listVisH = visH - menuPad() * 2f - searchH - actionsHeight();
         Ui.clipStart(menuX, listTop, menuW, Math.max(0f, listVisH * progress));
         float optionY = listTop - menuScroll;
         float optionH = optionHeight();
         float box = layout().scaled(7f);
-        for (String option : multiSelectSetting.visibleList()) {
+        for (String option : visibleOptions) {
             boolean isSelected = multiSelectSetting.isSelected(option);
             boolean optionHovered = mouseX >= menuX && mouseX <= menuX + menuW
                     && mouseY >= listTop && mouseY <= menuY + visH
@@ -181,6 +201,11 @@ public class MultiSelectComponent extends AbstractSettingComponent {
                                     optionHovered ? 1f : 0.25f));
             optionY += optionH;
         }
+        if (visibleOptions.isEmpty() && multiSelectSetting.isSearchable() && !searchField.isEmpty()) {
+            float textX = menuX + layout().scaled(7f);
+            Ui.textClipRow(LangDict.tr("Ничего не найдено"), textX, listTop, optionH,
+                    menuX + menuW - layout().scaled(7f) - textX, nameSize(), UiTheme.textFaint(alpha()));
+        }
         if (optionsHeight() > listVisH) {
             Ui.scrollbar(menuX + menuW - layout().scaled(2.5f), listTop,
                     listVisH, optionsHeight(), menuScroll, layout().scaled(1.8f), alpha());
@@ -192,6 +217,7 @@ public class MultiSelectComponent extends AbstractSettingComponent {
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (overRow(mouseX, mouseY)) {
+            releaseSearchFocus();
             if (button == 2) {
                 multiSelectSetting.reset();
                 return true;
@@ -202,15 +228,27 @@ public class MultiSelectComponent extends AbstractSettingComponent {
             }
             return false;
         }
-        if (button != 0 || !expanded || expand.get() < 0.6f) return false;
+        if (!expanded || expand.get() < 0.6f) {
+            releaseSearchFocus();
+            return false;
+        }
 
         float menuX = x + layout().scaled(2f);
         float menuW = width - layout().scaled(4f);
         float menuTop = y + rowHeight() + menuGap();
         float menuBottom = menuTop + visibleMenuHeight();
+        float searchH = searchHeight();
+        if (searchH > 0f && searchField.mouseClicked((float) mouseX, (float) mouseY, button,
+                menuX + layout().scaled(3f), menuTop + menuPad() + layout().scaled(1f),
+                menuW - layout().scaled(6f), Math.max(0f, searchH - layout().scaled(2f)), layout())) {
+            updateSearchQuery();
+            return true;
+        }
+        releaseSearchFocus();
+        if (button != 0) return false;
 
         if (hasActions()) {
-            float actY = menuTop + menuPad();
+            float actY = menuTop + menuPad() + searchH;
             float actH = actionsHeight() - layout().scaled(2f);
             float gap = layout().scaled(2.5f);
             float btnW = (menuW - layout().scaled(6f) - gap) * 0.5f;
@@ -232,7 +270,7 @@ public class MultiSelectComponent extends AbstractSettingComponent {
             }
         }
 
-        float listTop = menuTop + menuPad() + actionsHeight();
+        float listTop = menuTop + menuPad() + searchH + actionsHeight();
         float optionY = listTop - menuScroll;
         for (String option : multiSelectSetting.visibleList()) {
             if (mouseX >= menuX && mouseX <= menuX + menuW
@@ -246,6 +284,50 @@ public class MultiSelectComponent extends AbstractSettingComponent {
         return false;
     }
 
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        searchField.release();
+        return false;
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY) {
+        if (!searchField.isFocused()) return false;
+        return searchField.mouseDragged((float) mouseX, x + layout().scaled(5f), layout());
+    }
+
+    @Override
+    public boolean isCapturingKeys() {
+        return searchField.isFocused();
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (!searchField.isFocused()) return false;
+        boolean handled = searchField.keyPressed(keyCode, modifiers);
+        if (handled) updateSearchQuery();
+        return handled;
+    }
+
+    @Override
+    public boolean charTyped(char character, int modifiers) {
+        if (!searchField.isFocused()) return false;
+        boolean handled = searchField.charTyped(character);
+        if (handled) updateSearchQuery();
+        return handled;
+    }
+
+    private void updateSearchQuery() {
+        multiSelectSetting.setSearchQuery(searchField.query());
+        menuScroll = 0f;
+        menuTargetScroll = 0f;
+    }
+
+    private void releaseSearchFocus() {
+        searchField.setFocused(false);
+        searchField.release();
+    }
+
     public boolean isExpanded() {
         return expanded;
     }
@@ -253,11 +335,12 @@ public class MultiSelectComponent extends AbstractSettingComponent {
     @Override
     public void collapse() {
         expanded = false;
+        releaseSearchFocus();
     }
 
     @Override
     public void releaseFocus() {
-        expanded = false;
+        collapse();
     }
 
     @Override
@@ -269,7 +352,7 @@ public class MultiSelectComponent extends AbstractSettingComponent {
     public boolean mouseScrolled(double mouseX, double mouseY, double amount) {
         if (!expanded || mouseX < x || mouseX > x + width
                 || mouseY < y + rowHeight() || mouseY > y + getTotalHeight()) return false;
-        float listVisH = visibleMenuHeight() - menuPad() * 2f - actionsHeight();
+        float listVisH = visibleMenuHeight() - menuPad() * 2f - searchHeight() - actionsHeight();
         float max = Math.max(0f, optionsHeight() - listVisH);
         menuTargetScroll = Math.max(0f, Math.min(max, menuTargetScroll - (float) amount * optionHeight() * 2f));
         return true;
