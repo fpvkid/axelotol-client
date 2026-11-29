@@ -58,8 +58,12 @@ public final class PveBypass {
                 @Override
                 public Angle limitAngleChange(Angle currentAngle, Angle targetAngle, Vec3d vec3d, Entity entity) {
                     Angle delta = MathAngle.calculateDelta(currentAngle, targetAngle);
-                    float yawStep = MathHelper.clamp(delta.getYaw() * smoothFactor, -maxYawStep, maxYawStep);
-                    float pitchStep = MathHelper.clamp(delta.getPitch() * smoothFactor, -maxPitchStep, maxPitchStep);
+                    float yawScale = 1.0F + Math.min(Math.abs(delta.getYaw()) / 30.0F, 1.0F);
+                    float pitchScale = 1.0F + Math.min(Math.abs(delta.getPitch()) / 30.0F, 1.0F);
+                    float yawStep = MathHelper.clamp(
+                            delta.getYaw() * smoothFactor * yawScale, -maxYawStep, maxYawStep);
+                    float pitchStep = MathHelper.clamp(
+                            delta.getPitch() * smoothFactor * pitchScale, -maxPitchStep, maxPitchStep);
                     Angle next = new Angle(
                             currentAngle.getYaw() + yawStep,
                             MathHelper.clamp(currentAngle.getPitch() + pitchStep, -89.5F, 89.5F)

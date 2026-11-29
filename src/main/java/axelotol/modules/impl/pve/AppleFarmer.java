@@ -267,18 +267,14 @@ public class AppleFarmer extends ModuleStructure {
             PveBypass.rotateTo(aimPoint, profile, this);
         } else if (breakTarget != null) {
             Vec3d spot = BlockInteractionHelper.findVisibleSpot(breakTarget);
-            if (spot != null) {
-                aimPoint = spot;
-                PveBypass.rotateTo(aimPoint, profile, this);
-            }
+            aimPoint = spot != null ? spot : Vec3d.ofCenter(breakTarget);
+            PveBypass.rotateTo(aimPoint, profile, this);
         } else if (placeTarget != null) {
             Vec3d spot = placeTarget.equals(farmSpot)
                     ? BlockInteractionHelper.findVisibleSpot(placeTarget)
                     : findTopSpotIfVisible(placeTarget);
-            if (spot != null) {
-                aimPoint = spot;
-                PveBypass.rotateTo(aimPoint, profile, this);
-            }
+            aimPoint = spot != null ? spot : Vec3d.ofCenter(placeTarget);
+            PveBypass.rotateTo(aimPoint, profile, this);
         } else if (treeScanInProgress) {
             // Hold the last aim between blocks instead of releasing and reacquiring rotation.
         } else {
@@ -478,10 +474,8 @@ public class AppleFarmer extends ModuleStructure {
                     releaseAttack();
                     return;
                 }
-                // Строгий raycast: ломаем ТОЛЬКО если взгляд реально упирается в breakTarget!
                 BlockHitResult lookHit = raycastToTarget(breakTarget, profile.reach);
                 if (lookHit == null) {
-                    // Если на пути взгляда другой блок дерева — переключаемся на него
                     BlockHitResult anyHit = raycastActive(profile.reach);
                     if (anyHit != null && anyHit.getType() == HitResult.Type.BLOCK) {
                         BlockPos hitPos = anyHit.getBlockPos();
@@ -491,6 +485,9 @@ public class AppleFarmer extends ModuleStructure {
                             lookHit = anyHit;
                         }
                     }
+                }
+                if (lookHit == null) {
+                    lookHit = visibleHit(breakTarget, visibleSpot);
                 }
                 if (lookHit == null) {
                     releaseAttack();
@@ -544,7 +541,7 @@ public class AppleFarmer extends ModuleStructure {
                 return;
             }
             movement.halt();
-            BlockHitResult hit = raycastToTarget(existingSapling, profile.reach);
+            BlockHitResult hit = visibleHit(existingSapling, spot);
             if (hit == null) return;
             if (actionTimer.finished(nextDelayMs) && selectItemSafe(Items.BONE_MEAL, profile)) {
                 actionTimer.reset();
@@ -622,7 +619,7 @@ public class AppleFarmer extends ModuleStructure {
                 return;
             }
             movement.halt();
-            BlockHitResult dirtHit = raycastToTarget(support, profile.reach);
+            BlockHitResult dirtHit = visibleHit(support, topSpot);
             if (dirtHit == null) return;
             if (actionTimer.finished(nextDelayMs) && selectItemSafe(Items.DIRT, profile)) {
                 actionTimer.reset();
@@ -652,7 +649,7 @@ public class AppleFarmer extends ModuleStructure {
             return;
         }
         movement.halt();
-        BlockHitResult hit = raycastToTarget(soil, profile.reach);
+        BlockHitResult hit = visibleHit(soil, topSpot);
         if (hit == null) return;
         if (actionTimer.finished(nextDelayMs) && selectSaplingSafe(profile)) {
             actionTimer.reset();
@@ -746,6 +743,11 @@ public class AppleFarmer extends ModuleStructure {
             return hit;
         }
         return null;
+    }
+
+    private BlockHitResult visibleHit(BlockPos target, Vec3d spot) {
+        if (target == null || spot == null) return null;
+        return new BlockHitResult(spot, BlockInteractionHelper.resolveFace(target, spot), target, false);
     }
 
     private boolean hasItemAnywhere(Item item) {
@@ -1188,13 +1190,17 @@ public class AppleFarmer extends ModuleStructure {
             Angle delta = MathAngle.calculateDelta(current, desired);
 
             float rate = 18.0F * profile.smoothFactor;
-            float alpha = 1.0F - (float) Math.exp(-rate * dt);
+            float yawAlpha = 1.0F - (float) Math.exp(
+                    -rate * dt * (1.0F + Math.min(Math.abs(delta.getYaw()) / 30.0F, 1.0F)));
+            float pitchAlpha = 1.0F - (float) Math.exp(
+                    -rate * dt * (1.0F + Math.min(Math.abs(delta.getPitch()) / 30.0F, 1.0F)));
             float maxYaw = profile.maxYawStep * (dt * 20.0F);
             float maxPitch = profile.maxPitchStep * (dt * 20.0F);
 
-            float nextYaw = current.getYaw() + MathHelper.clamp(delta.getYaw() * alpha, -maxYaw, maxYaw);
+            float nextYaw = current.getYaw()
+                    + MathHelper.clamp(delta.getYaw() * yawAlpha, -maxYaw, maxYaw);
             float nextPitch = MathHelper.clamp(
-                    current.getPitch() + MathHelper.clamp(delta.getPitch() * alpha, -maxPitch, maxPitch),
+                    current.getPitch() + MathHelper.clamp(delta.getPitch() * pitchAlpha, -maxPitch, maxPitch),
                     -89.5F, 89.5F
             );
             if (profile.smoothRotate) {
