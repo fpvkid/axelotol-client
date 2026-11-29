@@ -82,7 +82,10 @@ public class BlockESPCommand extends Command {
 
     private void showList() {
         List<String> blocks = BlockESPConfig.getInstance().getBlockList();
-        if (blocks.isEmpty()) { warn("Список BlockESP пуст"); return; }
+        if (blocks.isEmpty()) {
+            warn("Список BlockESP пуст. Добавьте блок: " + CommandManager.getInstance().getPrefix() + "blockesp add minecraft:diamond_ore");
+            return;
+        }
         String p = CommandManager.getInstance().getPrefix();
         info("BlockESP " + Chat.M + "(" + Chat.V + blocks.size() + Chat.M + ")");
         for (String b : blocks) {

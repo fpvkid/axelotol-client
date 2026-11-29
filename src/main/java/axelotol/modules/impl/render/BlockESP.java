@@ -12,6 +12,7 @@ import net.minecraft.util.shape.VoxelShape;
 import net.minecraft.world.chunk.ChunkSection;
 import net.minecraft.world.chunk.WorldChunk;
 import axelotol.cmd.Chat;
+import axelotol.cmd.CommandManager;
 import axelotol.events.api.EventHandler;
 import axelotol.events.impl.WorldLoadEvent;
 import axelotol.events.impl.WorldRenderEvent;
@@ -85,6 +86,7 @@ public class BlockESP extends ModuleStructure {
 
     String styleKey;
     boolean hologram, fill;
+    boolean emptyTargetsWarningShown;
 
     public BlockESP() {
         super();
@@ -100,6 +102,7 @@ public class BlockESP extends ModuleStructure {
         blocksToHighlight.clear();
         blocksToHighlight.addAll(BlockESPConfig.getInstance().getBlocks());
         notifiedBlocks.clear();
+        emptyTargetsWarningShown = false;
         resetScanner(true);
     }
 
@@ -119,12 +122,24 @@ public class BlockESP extends ModuleStructure {
 
     @EventHandler
     public void onRender3D(WorldRenderEvent event) {
-        if (!state || mc.world == null || mc.player == null || blocksToHighlight.isEmpty()) {
+        if (!state || mc.world == null || mc.player == null) {
             clearRender();
             resetScanner(false);
             return;
         }
 
+        if (blocksToHighlight.isEmpty()) {
+            clearRender();
+            resetScanner(false);
+            if (!emptyTargetsWarningShown) {
+                String prefix = CommandManager.getInstance().getPrefix();
+                Chat.warn("Список BlockESP пуст. Добавьте блок: " + prefix + "blockesp add minecraft:diamond_ore");
+                emptyTargetsWarningShown = true;
+            }
+            return;
+        }
+
+        emptyTargetsWarningShown = false;
         refreshTargets();
         updateScanner();
         renderHighlights();
