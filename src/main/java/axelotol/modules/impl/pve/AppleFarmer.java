@@ -332,8 +332,8 @@ public class AppleFarmer extends ModuleStructure {
         if (breakTarget != null && !isTreeBlock(mc.world.getBlockState(breakTarget).getBlock())) {
             breakTarget = null;
         }
-        if (breakTarget != null && targetStuckTimer.finished(2600L)) {
-            ignoredUntil.put(breakTarget, now + 12_000L);
+        if (breakTarget != null && targetStuckTimer.finished(900L)) {
+            ignoredUntil.put(breakTarget, now + 8_000L);
             breakTarget = null;
         }
         if (breakTarget == null) {
@@ -373,6 +373,10 @@ public class AppleFarmer extends ModuleStructure {
                 }
                 if (lookHit == null) {
                     releaseAttack();
+                    if (targetStuckTimer.finished(550L)) {
+                        ignoredUntil.put(breakTarget, now + 6_000L);
+                        breakTarget = null;
+                    }
                     return;
                 }
                 targetStuckTimer.reset();
