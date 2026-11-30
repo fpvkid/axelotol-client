@@ -71,12 +71,15 @@ public class AppleFarmer extends ModuleStructure {
     }
 
     private static final long TREE_SCAN_INTERVAL_MS = 80L;
+    private static final long IDLE_TREE_SCAN_INTERVAL_MS = 500L;
+    private static final long UNREACHABLE_IGNORE_MS = 60_000L;
     private static final long DROP_SCAN_INTERVAL_MS = 250L;
     private static final long CHEST_SCAN_INTERVAL_MS = 1000L;
     private static final long SAPLING_SEARCH_INTERVAL_MS = 500L;
     private static final int TREE_SCAN_BLOCK_BUDGET = 1536;
     private static final int IMMEDIATE_SCAN_RADIUS = 4;
     private static final int IMMEDIATE_SCAN_RAYCAST_BUDGET = 6;
+    private static final int MAX_UNREACHABLE_SKIP_PER_TICK = 8;
     private static final int TREE_SCAN_MIN_DY = -3;
     private static final int TREE_SCAN_MAX_DY = 15;
     private static final float AIM_TOLERANCE_DEG = 5.0F;
@@ -139,6 +142,7 @@ public class AppleFarmer extends ModuleStructure {
     private final List<BlockPos> breakStandCandidates = new ArrayList<>();
 
     private BlockPos farmSpot;
+    private BlockPos lastSaplingPos;
     private BlockPos breakTarget;
     private BlockPos lastBreakingPos;
     private BlockPos breakStandOwner;
@@ -146,6 +150,7 @@ public class AppleFarmer extends ModuleStructure {
     private int breakStandIndex;
     private int aimLossTicks;
     private int walkScanTick;
+    private int immediateScanTick;
     private BlockPos placeTarget;
     private BlockPos dirtPlacementTarget;
     private BlockPos cachedExistingSapling;
@@ -167,6 +172,7 @@ public class AppleFarmer extends ModuleStructure {
     private int treeScanRing;
     private int cachedSaplingRadius = -1;
     private boolean treeScanInProgress;
+    private boolean noTreeFound;
     private TreeScanPhase treeScanPhase = TreeScanPhase.LEAVES;
     private long nextDelayMs = 140L;
     private long lastFrameNs = 0L;
@@ -189,10 +195,12 @@ public class AppleFarmer extends ModuleStructure {
     @Override
     public void activate() {
         farmSpot = null;
+        lastSaplingPos = null;
         breakTarget = null;
         lastBreakingPos = null;
         aimLossTicks = 0;
         walkScanTick = 0;
+        immediateScanTick = 0;
         resetBreakNavigation();
         placeTarget = null;
         chestTarget = null;
@@ -203,13 +211,14 @@ public class AppleFarmer extends ModuleStructure {
         lastFrameNs = 0L;
         cameraAimInitialized = false;
         isBreaking = false;
+        noTreeFound = false;
         ignoredUntil.clear();
         ignoredDrops.clear();
         checkedChests.clear();
         lastDropDistanceSq = Double.MAX_VALUE;
         resetTreeScan();
         treeScanPhase = TreeScanPhase.LEAVES;
-        treeScanTimer.setMs(TREE_SCAN_INTERVAL_MS);
+        treeScanTimer.setMs(IDLE_TREE_SCAN_INTERVAL_MS);
         dropSearchTimer.setMs(DROP_SCAN_INTERVAL_MS);
         dirtDropSearchTimer.setMs(DROP_SCAN_INTERVAL_MS);
         chestSearchTimer.setMs(CHEST_SCAN_INTERVAL_MS);
@@ -227,6 +236,8 @@ public class AppleFarmer extends ModuleStructure {
     public void deactivate() {
         movement.halt();
         stopBreaking();
+        lastSaplingPos = null;
+        noTreeFound = false;
         breakTarget = null;
         lastBreakingPos = null;
         aimLossTicks = 0;
@@ -479,6 +490,14 @@ public class AppleFarmer extends ModuleStructure {
         ignoredDrops.entrySet().removeIf(e -> e.getValue() <= now);
         checkedChests.entrySet().removeIf(e -> e.getValue() <= now);
 
+        if (lastSaplingPos != null && !isSapling(mc.world.getBlockState(lastSaplingPos).getBlock())) {
+            lastSaplingPos = null;
+            noTreeFound = false;
+            treeScanPhase = TreeScanPhase.LEAVES;
+            resetTreeScan();
+            treeScanTimer.setMs(TREE_SCAN_INTERVAL_MS);
+        }
+
         // 0. Работа с открытым сундуком
         if (mc.currentScreen instanceof GenericContainerScreen && mc.player.currentScreenHandler instanceof GenericContainerScreenHandler handler) {
             stopBreaking();
@@ -638,36 +657,27 @@ public class AppleFarmer extends ModuleStructure {
             resetBreakNavigation();
             movement.halt();
             resetTreeScan();
+            noTreeFound = false;
             treeScanTimer.setMs(TREE_SCAN_INTERVAL_MS);
         }
         if (breakTarget == null) {
-            breakTarget = findBreakTarget(rad, profile.reach);
-            if (breakTarget == null && !treeScanInProgress
-                    && treeScanPhase == TreeScanPhase.LEAVES && chopLogs.isValue()) {
-                treeScanPhase = TreeScanPhase.LOGS;
-                resetTreeScan();
-                treeScanTimer.setMs(TREE_SCAN_INTERVAL_MS);
-                breakTarget = findBreakTarget(rad, profile.reach);
-            }
-            if (breakTarget == null && !treeScanInProgress) {
-                treeScanPhase = TreeScanPhase.LEAVES;
-                farmSpot = null;
-            }
+            breakTarget = acquireNextBreakTarget(rad, profile.reach, now);
             if (breakTarget != null) {
-                resetBreakNavigation();
+                if (!breakTarget.equals(breakStandOwner)) {
+                    resetBreakNavigation();
+                }
                 breakStuckTimer.reset();
                 movement.halt();
             }
         }
-        if (treeScanInProgress && breakTarget == null && findExistingSapling(rad) == null) {
-            placeTarget = null;
+        if (treeScanInProgress && breakTarget == null && placeTarget == null && findExistingSapling(rad) == null) {
             stopBreaking();
             return;
         }
         if (breakTarget != null) {
             placeTarget = null;
             if (breakStuckTimer.finished(3000L)) {
-                ignoredUntil.put(breakTarget, now + 8_000L);
+                ignoredUntil.put(breakTarget, now + 15_000L);
                 stopBreaking();
                 breakTarget = null;
                 resetBreakNavigation();
@@ -748,6 +758,7 @@ public class AppleFarmer extends ModuleStructure {
         BlockPos existingSapling = findExistingSapling(rad);
         if (existingSapling != null) {
             farmSpot = existingSapling;
+            lastSaplingPos = existingSapling.toImmutable();
             placeTarget = existingSapling;
             if (!useBoneMeal.isValue()) return;
 
@@ -802,7 +813,9 @@ public class AppleFarmer extends ModuleStructure {
         if (soil == null) {
             if (dirtPlacementTarget != null
                     && (!mc.world.getBlockState(dirtPlacementTarget).isAir()
-                    || !AStarPathfinder.isStandable(dirtPlacementTarget))) {
+                    || !AStarPathfinder.isStandable(dirtPlacementTarget)
+                    || !mc.world.getBlockState(dirtPlacementTarget.up()).isAir()
+                    || !isTreeClearanceValid(dirtPlacementTarget.up()))) {
                 dirtPlacementTarget = null;
             }
             if (dirtPlacementTarget == null && dirtPlacementTimer.finished(500L)) {
@@ -895,6 +908,7 @@ public class AppleFarmer extends ModuleStructure {
             nextDelayMs = profile.nextDelayMs();
             mc.interactionManager.interactBlock(mc.player, Hand.MAIN_HAND, hit);
             mc.player.swingHand(Hand.MAIN_HAND);
+            lastSaplingPos = saplingPos.toImmutable();
         }
     }
 
@@ -961,18 +975,74 @@ public class AppleFarmer extends ModuleStructure {
         return null;
     }
 
-    private BlockPos findBreakTarget(int rad, double reach) {
+    private BlockPos acquireNextBreakTarget(int rad, double reach, long now) {
         BlockPos immediate = findCrosshairTreeBlock(reach);
         if (immediate != null) {
             resetTreeScan();
+            noTreeFound = false;
             return immediate;
         }
-        if (treeScanInProgress || treeScanTimer.finished(TREE_SCAN_INTERVAL_MS)) {
+
+        if (!noTreeFound && ++immediateScanTick >= 3) {
+            immediateScanTick = 0;
+            immediate = findImmediateReachableTreeBlock(reach);
+            if (immediate != null) {
+                resetTreeScan();
+                noTreeFound = false;
+                return immediate;
+            }
+        } else if (noTreeFound) {
+            immediateScanTick = 0;
+        }
+
+        long interval = noTreeFound ? IDLE_TREE_SCAN_INTERVAL_MS : TREE_SCAN_INTERVAL_MS;
+        if (!treeScanInProgress && !treeScanTimer.finished(interval)) return null;
+
+        for (int attempt = 0; attempt < MAX_UNREACHABLE_SKIP_PER_TICK; attempt++) {
             if (!treeScanInProgress) {
                 treeScanTimer.reset();
             }
-            return findNextTreeBlock(rad, reach);
+            BlockPos candidate = findNextTreeBlock(rad, reach);
+            if (candidate == null) {
+                if (treeScanInProgress) return null;
+
+                if (treeScanPhase == TreeScanPhase.LEAVES && chopLogs.isValue()) {
+                    treeScanPhase = TreeScanPhase.LOGS;
+                    resetTreeScan();
+                    BlockPos immediateLog = findCrosshairTreeBlock(reach);
+                    if (immediateLog != null) {
+                        noTreeFound = false;
+                        return immediateLog;
+                    }
+                    continue;
+                }
+
+                treeScanPhase = TreeScanPhase.LEAVES;
+                noTreeFound = true;
+                farmSpot = null;
+                return null;
+            }
+
+            if (findBlockVisibleSpot(candidate, mc.player.getEyePos(), reach) != null) {
+                noTreeFound = false;
+                return candidate;
+            }
+
+            BlockPos blocker = populateBreakStandCandidates(candidate, reach);
+            if (blocker != null) {
+                resetBreakNavigation();
+                noTreeFound = false;
+                return blocker;
+            }
+            if (hasNavigableBreakStand()) {
+                noTreeFound = false;
+                return candidate;
+            }
+
+            ignoredUntil.put(candidate, now + UNREACHABLE_IGNORE_MS);
+            resetBreakNavigation();
         }
+        treeScanTimer.setMs(TREE_SCAN_INTERVAL_MS);
         return null;
     }
 
@@ -984,6 +1054,16 @@ public class AppleFarmer extends ModuleStructure {
                 && isCurrentScanTarget(mc.world.getBlockState(hitPos).getBlock())
                 ? hitPos.toImmutable()
                 : null;
+    }
+
+    private boolean hasNavigableBreakStand() {
+        BlockPos playerPos = mc.player.getBlockPos();
+        for (BlockPos candidate : breakStandCandidates) {
+            if (!candidate.equals(playerPos) && !isAlreadyAtStand(candidate)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private BlockPos findImmediateReachableTreeBlock(double reach) {
@@ -1044,7 +1124,7 @@ public class AppleFarmer extends ModuleStructure {
 
         if (activeBreakStand == null) {
             if (!advanceToNextBreakStand()) {
-                ignoredUntil.put(breakTarget, now + 12_000L);
+                ignoredUntil.put(breakTarget, now + UNREACHABLE_IGNORE_MS);
                 breakTarget = null;
                 resetBreakNavigation();
                 movement.halt();
@@ -1057,7 +1137,7 @@ public class AppleFarmer extends ModuleStructure {
                 movement.halt();
                 activeBreakStand = null;
                 if (!advanceToNextBreakStand()) {
-                    ignoredUntil.put(breakTarget, now + 12_000L);
+                    ignoredUntil.put(breakTarget, now + UNREACHABLE_IGNORE_MS);
                     breakTarget = null;
                     resetBreakNavigation();
                     resetTreeScan();
@@ -1080,7 +1160,7 @@ public class AppleFarmer extends ModuleStructure {
             activeBreakStand = null;
             breakStuckTimer.reset();
             if (!advanceToNextBreakStand()) {
-                ignoredUntil.put(breakTarget, now + 12_000L);
+                ignoredUntil.put(breakTarget, now + UNREACHABLE_IGNORE_MS);
                 breakTarget = null;
                 resetBreakNavigation();
                 resetTreeScan();
@@ -1091,7 +1171,7 @@ public class AppleFarmer extends ModuleStructure {
             activeBreakStand = null;
             breakStuckTimer.reset();
             if (!advanceToNextBreakStand()) {
-                ignoredUntil.put(breakTarget, now + 12_000L);
+                ignoredUntil.put(breakTarget, now + UNREACHABLE_IGNORE_MS);
                 breakTarget = null;
                 resetBreakNavigation();
                 resetTreeScan();
@@ -1105,6 +1185,7 @@ public class AppleFarmer extends ModuleStructure {
         breakStandOwner = target.toImmutable();
 
         double safeReach = Math.max(0.0, reach - 0.05);
+        double safeReachSq = safeReach * safeReach;
         List<BlockPos> raw = new ArrayList<>(AStarPathfinder.resolveStandPositions(target));
 
         // Дополнительно проверяем возвышенности под деревом (например, блок земли) для высокой листвы
@@ -1113,7 +1194,9 @@ public class AppleFarmer extends ModuleStructure {
             for (int dz = -1; dz <= 1; dz++) {
                 for (int dy = 1; dy <= 2; dy++) {
                     BlockPos elevated = new BlockPos(target.getX() + dx, playerY + dy, target.getZ() + dz);
-                    if (AStarPathfinder.isStandable(elevated) && !raw.contains(elevated)) {
+                    if (eyeDistanceSqToBlock(elevated, target) <= safeReachSq
+                            && AStarPathfinder.isStandable(elevated)
+                            && !raw.contains(elevated)) {
                         raw.add(elevated);
                     }
                 }
@@ -1125,6 +1208,7 @@ public class AppleFarmer extends ModuleStructure {
         for (BlockPos stand : raw) {
             BlockPos immutable = stand.toImmutable();
             if (breakStandCandidates.contains(immutable)) continue;
+            if (eyeDistanceSqToBlock(immutable, target) > safeReachSq) continue;
             Vec3d standEyes = new Vec3d(immutable.getX() + 0.5, immutable.getY() + 1.62, immutable.getZ() + 0.5);
             if (findBlockVisibleSpot(target, standEyes, safeReach) != null) {
                 breakStandCandidates.add(immutable);
@@ -1141,6 +1225,19 @@ public class AppleFarmer extends ModuleStructure {
         }
 
         return breakStandCandidates.isEmpty() ? closestBlockedBlocker : null;
+    }
+
+    private double eyeDistanceSqToBlock(BlockPos stand, BlockPos target) {
+        double ex = stand.getX() + 0.5;
+        double ey = stand.getY() + 1.62;
+        double ez = stand.getZ() + 0.5;
+        double nx = MathHelper.clamp(ex, target.getX(), target.getX() + 1.0);
+        double ny = MathHelper.clamp(ey, target.getY(), target.getY() + 1.0);
+        double nz = MathHelper.clamp(ez, target.getZ(), target.getZ() + 1.0);
+        double dx = ex - nx;
+        double dy = ey - ny;
+        double dz = ez - nz;
+        return dx * dx + dy * dy + dz * dz;
     }
 
     private boolean advanceToNextBreakStand() {
@@ -1651,8 +1748,15 @@ public class AppleFarmer extends ModuleStructure {
                 || soil == Blocks.MUD)) {
             return false;
         }
+        return isTreeClearanceValid(saplingPos);
+    }
+
+    private boolean isTreeClearanceValid(BlockPos saplingPos) {
         for (int y = 1; y <= 6; y++) {
-            if (!mc.world.getBlockState(saplingPos.up(y)).isAir()) return false;
+            BlockState state = mc.world.getBlockState(saplingPos.up(y));
+            if (!state.isAir() && !isLeaves(state.getBlock())) {
+                return false;
+            }
         }
         return true;
     }
@@ -1671,14 +1775,9 @@ public class AppleFarmer extends ModuleStructure {
                             || !AStarPathfinder.isStandable(pos)) {
                         continue;
                     }
-                    boolean clearForTree = true;
-                    for (int y = 1; y <= 6; y++) {
-                        if (!mc.world.getBlockState(pos.up(y)).isAir()) {
-                            clearForTree = false;
-                            break;
-                        }
-                    }
-                    if (!clearForTree) continue;
+                    BlockPos saplingPos = pos.up();
+                    if (!mc.world.getBlockState(saplingPos).isAir()
+                            || !isTreeClearanceValid(saplingPos)) continue;
 
                     double distance = origin.getSquaredDistance(pos);
                     if (distance < bestDist) {
