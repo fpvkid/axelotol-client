@@ -143,6 +143,7 @@ public class ModuleRepository {
             Fireflies.class,
             AspectRatio.class,
             AppleFarmer.class,
+            ChorusFarmer.class,
             AutoMiner.class,
             AutoFish.class,
             AutoWarden.class,

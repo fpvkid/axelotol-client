@@ -1,0 +1,2516 @@
+package axelotol.modules.impl.pve;
+
+import axelotol.cmd.Chat;
+import axelotol.events.api.EventHandler;
+import axelotol.events.api.types.EventType;
+import axelotol.events.impl.InputEvent;
+import axelotol.events.impl.RotationUpdateEvent;
+import axelotol.events.impl.TickEvent;
+import axelotol.events.impl.WorldRenderEvent;
+import axelotol.modules.impl.combat.kkkshkea.Angle;
+import axelotol.modules.impl.combat.kkkshkea.AngleConnection;
+import axelotol.modules.impl.combat.kkkshkea.MathAngle;
+import axelotol.modules.module.FunctionRegister;
+import axelotol.modules.module.ModuleStructure;
+import axelotol.modules.module.category.ModuleCategory;
+import axelotol.modules.module.setting.implement.BooleanSetting;
+import axelotol.modules.module.setting.implement.SelectSetting;
+import axelotol.modules.module.setting.implement.SliderSettings;
+import axelotol.util.ColorUtil;
+import axelotol.util.Instance;
+import axelotol.util.autobrew.AStarPathfinder;
+import axelotol.util.autobrew.BlockInteractionHelper;
+import axelotol.util.autobrew.BotMovementController;
+import axelotol.util.autobrew.BotMovementController.MoveResult;
+import axelotol.util.inventory.InventoryUtils;
+import axelotol.util.move.MoveUtil;
+import axelotol.util.render.Render3D;
+import axelotol.util.timer.StopWatch;
+import net.minecraft.block.Block;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
+import net.minecraft.block.ChorusFlowerBlock;
+import net.minecraft.client.gui.screen.ingame.GenericContainerScreen;
+import net.minecraft.entity.ItemEntity;
+import net.minecraft.item.AxeItem;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.screen.GenericContainerScreenHandler;
+import net.minecraft.screen.slot.SlotActionType;
+import net.minecraft.util.Hand;
+import net.minecraft.util.PlayerInput;
+import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.util.hit.HitResult;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
+import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.util.shape.VoxelShape;
+import net.minecraft.world.RaycastContext;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Queue;
+import java.util.Random;
+import java.util.Set;
+
+@FunctionRegister(name = "ChorusFarmer", category = ModuleCategory.PVE, description = "Авто-ферма хоруса: рубка доступных цветов топором, сбивание верхних луком, вырубка корня и посадка на эндерняк")
+public class ChorusFarmer extends ModuleStructure {
+
+    private enum AimMode {
+        SHOOT,
+        BREAK,
+        PLACE,
+        CHEST,
+        DROP
+    }
+
+    private static final class ChorusTree {
+        final BlockPos rootBase;
+        final List<BlockPos> flowers;
+        final List<BlockPos> plants;
+        final boolean allMature;
+
+        ChorusTree(BlockPos rootBase, List<BlockPos> flowers, List<BlockPos> plants, boolean allMature) {
+            this.rootBase = rootBase;
+            this.flowers = flowers;
+            this.plants = plants;
+            this.allMature = allMature;
+        }
+
+        int totalBlocks() {
+            return flowers.size() + plants.size();
+        }
+    }
+
+    private static final class ShotSolution {
+        final Angle angle;
+        final Vec3d aimPoint;
+        final int flightTicks;
+
+        ShotSolution(Angle angle, Vec3d aimPoint, int flightTicks) {
+            this.angle = angle;
+            this.aimPoint = aimPoint;
+            this.flightTicks = flightTicks;
+        }
+    }
+
+    private static final class ServerBypassConfig {
+        final double maxReach;
+        final float aimToleranceDeg;
+        final float bowAimToleranceDeg;
+        final boolean strictServerRaycast;
+        final long minBreakDelayMs;
+        final long maxBreakDelayMs;
+        final long minInteractDelayMs;
+        final long maxInteractDelayMs;
+        final long minShotCooldownMs;
+        final long maxShotCooldownMs;
+        final int minBowDrawTicks;
+        final int maxBowDrawTicks;
+        final float arcStrength;
+        final float noiseAmp;
+        final float jitterAmp;
+        final float yawSpeedMul;
+        final boolean stopBeforeInvSwap;
+        final float moveNoiseDeg;
+
+        ServerBypassConfig(
+                double maxReach,
+                float aimToleranceDeg,
+                float bowAimToleranceDeg,
+                boolean strictServerRaycast,
+                long minBreakDelayMs,
+                long maxBreakDelayMs,
+                long minInteractDelayMs,
+                long maxInteractDelayMs,
+                long minShotCooldownMs,
+                long maxShotCooldownMs,
+                int minBowDrawTicks,
+                int maxBowDrawTicks,
+                float arcStrength,
+                float noiseAmp,
+                float jitterAmp,
+                float yawSpeedMul,
+                boolean stopBeforeInvSwap,
+                float moveNoiseDeg
+        ) {
+            this.maxReach = maxReach;
+            this.aimToleranceDeg = aimToleranceDeg;
+            this.bowAimToleranceDeg = bowAimToleranceDeg;
+            this.strictServerRaycast = strictServerRaycast;
+            this.minBreakDelayMs = minBreakDelayMs;
+            this.maxBreakDelayMs = maxBreakDelayMs;
+            this.minInteractDelayMs = minInteractDelayMs;
+            this.maxInteractDelayMs = maxInteractDelayMs;
+            this.minShotCooldownMs = minShotCooldownMs;
+            this.maxShotCooldownMs = maxShotCooldownMs;
+            this.minBowDrawTicks = minBowDrawTicks;
+            this.maxBowDrawTicks = maxBowDrawTicks;
+            this.arcStrength = arcStrength;
+            this.noiseAmp = noiseAmp;
+            this.jitterAmp = jitterAmp;
+            this.yawSpeedMul = yawSpeedMul;
+            this.stopBeforeInvSwap = stopBeforeInvSwap;
+            this.moveNoiseDeg = moveNoiseDeg;
+        }
+
+        static ServerBypassConfig resolve(String selected) {
+            String key = selected == null ? "" : selected.toLowerCase(Locale.ROOT);
+            if (key.contains("funtime") || key.contains("spooky") || key.contains("ft")) {
+                return new ServerBypassConfig(
+                        4.25, 2.8F, 1.6F, true,
+                        55L, 95L,
+                        85L, 135L,
+                        220L, 340L,
+                        17, 21,
+                        0.14F, 0.30F, 0.14F, 1.15F,
+                        true, 3.5F
+                );
+            }
+            if (key.contains("holy") || key.contains("really") || key.contains("rw") || key.contains("hw")) {
+                return new ServerBypassConfig(
+                        4.20, 2.5F, 1.5F, true,
+                        65L, 105L,
+                        95L, 150L,
+                        250L, 380L,
+                        18, 22,
+                        0.17F, 0.36F, 0.18F, 1.06F,
+                        true, 4.5F
+                );
+            }
+            if (key.contains("matrix") || key.contains("intave") || key.contains("polar")) {
+                return new ServerBypassConfig(
+                        4.18, 2.3F, 1.4F, true,
+                        75L, 120L,
+                        110L, 170L,
+                        280L, 420L,
+                        19, 23,
+                        0.21F, 0.42F, 0.20F, 0.96F,
+                        true, 5.5F
+                );
+            }
+            if (key.contains("grim") || key.contains("vulcan") || key.contains("ncp") || key.contains("aac") || key.contains("spartan")) {
+                return new ServerBypassConfig(
+                        4.25, 2.6F, 1.6F, true,
+                        60L, 95L,
+                        90L, 140L,
+                        230L, 360L,
+                        17, 21,
+                        0.15F, 0.32F, 0.16F, 1.10F,
+                        true, 4.0F
+                );
+            }
+            return new ServerBypassConfig(
+                    4.35, 3.4F, 2.0F, false,
+                    45L, 75L,
+                    70L, 110L,
+                    180L, 280L,
+                    15, 19,
+                    0.10F, 0.22F, 0.10F, 1.25F,
+                    false, 2.5F
+            );
+        }
+
+        long nextBreakDelayMs(Random rng) {
+            return gaussianRange(rng, minBreakDelayMs, maxBreakDelayMs);
+        }
+
+        long nextInteractDelayMs(Random rng, PveBypass.Profile profile) {
+            return Math.max(profile.minDelayMs, gaussianRange(rng, minInteractDelayMs, maxInteractDelayMs));
+        }
+
+        long nextShotCooldownMs(Random rng) {
+            return gaussianRange(rng, minShotCooldownMs, maxShotCooldownMs);
+        }
+
+        int nextBowDrawTicks(Random rng, double dist) {
+            int min = dist < 6.5 ? Math.max(11, minBowDrawTicks - 5) : minBowDrawTicks;
+            int max = dist < 6.5 ? Math.max(min + 2, maxBowDrawTicks - 4) : maxBowDrawTicks;
+            return (int) gaussianRange(rng, min, max);
+        }
+
+        private static long gaussianRange(Random rng, long min, long max) {
+            if (max <= min) return min;
+            double g = 0.5 + rng.nextGaussian() * 0.22;
+            double clamped = MathHelper.clamp(g, 0.0, 1.0);
+            return min + Math.round((max - min) * clamped);
+        }
+    }
+
+    private static final long TREE_SCAN_INTERVAL_MS = 250L;
+    private static final long UNREACHABLE_IGNORE_MS = 25_000L;
+    private static final long MELEE_UNREACHABLE_MS = 18_000L;
+    private static final long ROLLBACK_WINDOW_MS = 2500L;
+    private static final long DROP_STUCK_MS = 2000L;
+    private static final long DROP_IGNORE_MS = 18_000L;
+    private static final int SCAN_MIN_DY = -4;
+    private static final int SCAN_MAX_DY = 26;
+    private static final int MAX_AIM_LOSS_TICKS = 3;
+    private static final int MAX_ROTATION_WAIT_TICKS = 10;
+    private static final double STAND_ARRIVAL_RADIUS = 0.85;
+    private static final double DROP_ARRIVAL_RADIUS = 0.55;
+    private static final Direction[] HORIZONTAL_DIRS = {
+            Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST
+    };
+
+    public final SelectSetting bypass = new SelectSetting("Обход", "Античит-профиль сервера")
+            .value(PveBypass.Profile.labels())
+            .selected(PveBypass.Profile.FUNTIME.label);
+
+    public final BooleanSetting silent = new BooleanSetting("Сайлент", "Серверная наводка без поворота камеры")
+            .setValue(true);
+
+    public final SliderSettings minBlocks = new SliderSettings("Мин. блоков", "Сколько блоков хоруса должно вырасти перед сбором")
+            .range(2, 40)
+            .setValue(10);
+
+    public final BooleanSetting harvestDead = new BooleanSetting("Сбирать созревший", "Собирать куст, если все его цветы полностью выросли и больше не растут")
+            .setValue(true);
+
+    public final SliderSettings radius = new SliderSettings("Радиус", "Радиус поиска хоруса, эндерняка, сундуков и дропа")
+            .range(4, 24)
+            .setValue(14);
+
+    public final SliderSettings bowRange = new SliderSettings("Дистанция лука", "Максимальная дистанция стрельбы по цветам хоруса")
+            .range(4, 20)
+            .setValue(14);
+
+    public final BooleanSetting pickupDrops = new BooleanSetting("Подбирать дроп", "Подбирать выпавшие цветы и плоды хоруса")
+            .setValue(true);
+
+    public final BooleanSetting takeFromChests = new BooleanSetting("Брать из сундуков", "Забирать цветы хоруса и стрелы из ближайших сундуков")
+            .setValue(true);
+
+    public final BooleanSetting takeTools = new BooleanSetting("Брать инструменты", "Забирать лук и топор из сундуков, если их нет в инвентаре")
+            .setValue(false);
+
+    public final BooleanSetting autoTool = new BooleanSetting("Авто-инструмент", "Выбирать топор при рубке цветов и корня хоруса")
+            .setValue(true);
+
+    public final BooleanSetting highlight = new BooleanSetting("Подсветка", "Подсвечивать текущую цель")
+            .setValue(true);
+
+    private final BotMovementController movement = new BotMovementController();
+    private final Random random = new Random();
+    private final StopWatch actionTimer = new StopWatch();
+    private final StopWatch breakCooldownTimer = new StopWatch();
+    private final StopWatch bowCooldownTimer = new StopWatch();
+    private final StopWatch repathTimer = new StopWatch();
+    private final StopWatch treeScanTimer = new StopWatch();
+    private final StopWatch dropStuckTimer = new StopWatch();
+    private final StopWatch chestStuckTimer = new StopWatch();
+    private final StopWatch breakStuckTimer = new StopWatch();
+    private final StopWatch shootStuckTimer = new StopWatch();
+    private final StopWatch notifyTimer = new StopWatch();
+
+    private final Map<BlockPos, Long> ignoredUntil = new HashMap<>();
+    private final Map<BlockPos, Long> meleeUnreachableUntil = new HashMap<>();
+    private final Map<BlockPos, Long> shotPendingUntil = new HashMap<>();
+    private final Map<BlockPos, Long> recentlyBroken = new HashMap<>();
+    private final Map<BlockPos, Integer> rollbackCounts = new HashMap<>();
+    private final Map<Integer, Long> ignoredDrops = new HashMap<>();
+    private final Map<BlockPos, Long> checkedChests = new HashMap<>();
+    private final Set<BlockPos> activeHarvestRoots = new HashSet<>();
+    private final List<BlockPos> breakStandCandidates = new ArrayList<>();
+    private final List<ChorusTree> cachedTrees = new ArrayList<>();
+
+    private final float noiseSeedA = random.nextFloat() * 100.0F;
+    private final float noiseSeedB = random.nextFloat() * 100.0F;
+    private final float moveSeed = random.nextFloat() * 100.0F;
+
+    private BlockPos shootTarget;
+    private BlockPos shootStandTarget;
+    private ShotSolution currentShotSolution;
+    private int targetDrawTicks = 18;
+    private int bowDrawTicks = 0;
+    private boolean holdingUse = false;
+
+    private BlockPos breakTarget;
+    private BlockPos lastBreakingPos;
+    private BlockPos breakStandOwner;
+    private BlockPos activeBreakStand;
+    private int breakStandIndex;
+    private int aimLossTicks;
+    private int rotationWaitTicks;
+    private boolean isBreaking = false;
+
+    private BlockPos placeSoilTarget;
+    private BlockPos chestTarget;
+    private Item neededFromChest;
+    private Class<? extends Item> neededToolFromChest;
+    private ItemEntity dropTarget;
+    private boolean directDropWalk;
+    private double lastDropDistanceSq = Double.MAX_VALUE;
+
+    private Vec3d aimPoint;
+    private BlockPos aimBlock;
+    private AimMode aimMode;
+    private ItemEntity aimEntity;
+    private boolean aimPointFallback;
+    private float turnTotalDeg = 1.0F;
+    private float turnArcSign = 1.0F;
+
+    private long nextDelayMs = 100L;
+    private long nextBreakDelayMs = 65L;
+    private long nextShotCooldownMs = 240L;
+    private long lastFrameNs = 0L;
+    private boolean cameraAimInitialized = false;
+    private float rawCameraYaw = 0.0F;
+    private float rawCameraPitch = 0.0F;
+    private float lastAppliedCameraYaw = 0.0F;
+    private float lastAppliedCameraPitch = 0.0F;
+
+    public ChorusFarmer() {
+        super();
+        settings(bypass, silent, minBlocks, harvestDead, radius, bowRange, pickupDrops, takeFromChests, takeTools, autoTool, highlight);
+    }
+
+    public static ChorusFarmer getInstance() {
+        return Instance.get(ChorusFarmer.class);
+    }
+
+    @Override
+    public void activate() {
+        clearAllTargets();
+        ignoredUntil.clear();
+        meleeUnreachableUntil.clear();
+        shotPendingUntil.clear();
+        recentlyBroken.clear();
+        rollbackCounts.clear();
+        ignoredDrops.clear();
+        checkedChests.clear();
+        activeHarvestRoots.clear();
+        cachedTrees.clear();
+        treeScanTimer.setMs(TREE_SCAN_INTERVAL_MS);
+        actionTimer.setMs(250L);
+        breakCooldownTimer.setMs(250L);
+        bowCooldownTimer.setMs(500L);
+        dropStuckTimer.reset();
+        chestStuckTimer.reset();
+        breakStuckTimer.reset();
+        shootStuckTimer.reset();
+    }
+
+    @Override
+    public void deactivate() {
+        movement.halt();
+        stopBreaking();
+        releaseUse();
+        clearAllTargets();
+        ignoredUntil.clear();
+        meleeUnreachableUntil.clear();
+        shotPendingUntil.clear();
+        recentlyBroken.clear();
+        rollbackCounts.clear();
+        ignoredDrops.clear();
+        checkedChests.clear();
+        activeHarvestRoots.clear();
+        cachedTrees.clear();
+        releaseRotation();
+    }
+
+    private void clearAllTargets() {
+        shootTarget = null;
+        shootStandTarget = null;
+        currentShotSolution = null;
+        bowDrawTicks = 0;
+        holdingUse = false;
+        breakTarget = null;
+        lastBreakingPos = null;
+        resetBreakNavigation();
+        placeSoilTarget = null;
+        chestTarget = null;
+        neededFromChest = null;
+        neededToolFromChest = null;
+        dropTarget = null;
+        directDropWalk = false;
+        lastDropDistanceSq = Double.MAX_VALUE;
+        aimLossTicks = 0;
+        rotationWaitTicks = 0;
+        isBreaking = false;
+        clearAimPoint();
+        lastFrameNs = 0L;
+        cameraAimInitialized = false;
+    }
+
+    private ServerBypassConfig currentBypassConfig() {
+        return ServerBypassConfig.resolve(bypass.getSelected());
+    }
+
+    private double effectiveReach(PveBypass.Profile profile, ServerBypassConfig cfg) {
+        return Math.min(profile.reach, cfg.maxReach);
+    }
+
+    private void stopBreaking() {
+        aimLossTicks = 0;
+        if (isBreaking) {
+            isBreaking = false;
+            lastBreakingPos = null;
+            if (mc.interactionManager != null) {
+                mc.interactionManager.cancelBlockBreaking();
+            }
+        }
+    }
+
+    private void releaseUse() {
+        if (holdingUse) {
+            holdingUse = false;
+            if (mc.options != null) {
+                mc.options.useKey.setPressed(false);
+            }
+            if (mc.player != null && mc.player.isUsingItem() && mc.interactionManager != null) {
+                mc.interactionManager.stopUsingItem(mc.player);
+            }
+        }
+        bowDrawTicks = 0;
+    }
+
+    private void resetBreakNavigation() {
+        breakStandOwner = null;
+        breakStandCandidates.clear();
+        breakStandIndex = 0;
+        activeBreakStand = null;
+    }
+
+    private boolean isRotationBlockingMove() {
+        if (!silent.isValue()) return false;
+        AngleConnection ac = AngleConnection.INSTANCE;
+        return ac.getCurrentAngle() != null
+                && ac.isLastMoveCorrection()
+                && (ac.isReturning() || ac.isControlledBy(this));
+    }
+
+    private boolean waitForRotationReturnTick() {
+        if (!isRotationBlockingMove()) {
+            rotationWaitTicks = 0;
+            return false;
+        }
+        rotationWaitTicks++;
+        if (rotationWaitTicks > MAX_ROTATION_WAIT_TICKS) {
+            releaseRotation();
+            return false;
+        }
+        return true;
+    }
+
+    private boolean isPlayerStopped() {
+        if (mc.player == null) return true;
+        Vec3d vel = mc.player.getVelocity();
+        return (vel.x * vel.x + vel.z * vel.z) < 0.0025;
+    }
+
+    @EventHandler
+    public void onInput(InputEvent event) {
+        if (mc.player == null) return;
+        if (mc.currentScreen instanceof GenericContainerScreen) return;
+        if (holdingUse || (shootTarget != null && currentShotSolution != null)) {
+            return;
+        }
+        if (isRotationBlockingMove() && rotationWaitTicks <= MAX_ROTATION_WAIT_TICKS) return;
+
+        PveBypass.Profile profile = PveBypass.Profile.byName(bypass.getSelected());
+        ServerBypassConfig cfg = currentBypassConfig();
+        double reach = effectiveReach(profile, cfg);
+
+        if (dropTarget != null && dropTarget.isAlive()) {
+            if (movement.isActive() && !movement.getPath().isEmpty()) {
+                event.setInput(applyOrganicPathInput(event.getInput(), cfg));
+            } else if (directDropWalk || canWalkDirectlyTo(dropTarget.getEntityPos())) {
+                event.setInput(walkDirectlyTo(dropTarget.getEntityPos(), event.getInput(), cfg, true));
+            }
+            return;
+        }
+
+        if (movement.isActive() && !movement.getPath().isEmpty()) {
+            event.setInput(applyOrganicPathInput(event.getInput(), cfg));
+            return;
+        }
+
+        BlockPos walkTarget = null;
+        if (chestTarget != null && findBlockVisibleSpot(chestTarget, mc.player.getEyePos(), reach, false) == null) {
+            walkTarget = chestTarget;
+        } else if (breakTarget != null && findBlockVisibleSpot(breakTarget, mc.player.getEyePos(), reach, false) == null) {
+            walkTarget = activeBreakStand != null ? activeBreakStand : breakTarget;
+        } else if (shootTarget != null && currentShotSolution == null && shootStandTarget != null) {
+            walkTarget = shootStandTarget;
+        } else if (placeSoilTarget != null && findTopSpotIfVisible(placeSoilTarget, reach) == null) {
+            walkTarget = placeSoilTarget;
+        }
+
+        if (walkTarget != null) {
+            double dx = mc.player.getX() - (walkTarget.getX() + 0.5);
+            double dz = mc.player.getZ() - (walkTarget.getZ() + 0.5);
+            boolean needClimb = walkTarget.getY() > mc.player.getY() + 0.35;
+            if (needClimb || (dx * dx + dz * dz) > STAND_ARRIVAL_RADIUS * STAND_ARRIVAL_RADIUS) {
+                Vec3d walkCenter = Vec3d.ofBottomCenter(walkTarget);
+                if (canWalkDirectlyTo(walkCenter)) {
+                    event.setInput(walkDirectlyTo(walkCenter, event.getInput(), cfg, needClimb));
+                }
+            }
+        }
+    }
+
+    private PlayerInput applyOrganicPathInput(PlayerInput original, ServerBypassConfig cfg) {
+        PlayerInput raw = movement.applyInput(original);
+        if (mc.player == null || cfg.moveNoiseDeg <= 0.1F || movement.getPath().isEmpty()) {
+            return raw;
+        }
+        float forward = (raw.forward() ? 1.0F : 0.0F) - (raw.backward() ? 1.0F : 0.0F);
+        float sideways = (raw.left() ? 1.0F : 0.0F) - (raw.right() ? 1.0F : 0.0F);
+        if (forward == 0.0F && sideways == 0.0F) {
+            return raw;
+        }
+        BlockPos dest = movement.getDestination();
+        if (dest == null || mc.player.getBlockPos().getSquaredDistance(dest) < 5.0) {
+            return raw;
+        }
+        double t = System.nanoTime() * 1.0E-9;
+        double wander = (Math.sin(t * 1.7 + moveSeed) * 0.6 + Math.sin(t * 3.9 + noiseSeedA) * 0.4) * cfg.moveNoiseDeg;
+        if (Math.abs(wander) < 1.5) {
+            return raw;
+        }
+        float yaw = mc.player.getYaw();
+        float sin = MathHelper.sin(yaw * 0.017453292F);
+        float cos = MathHelper.cos(yaw * 0.017453292F);
+        double worldX = sideways * cos - forward * sin;
+        double worldZ = forward * cos + sideways * sin;
+        double degrees = MathHelper.wrapDegrees(
+                MoveUtil.getDegreesRelativeToView(new Vec3d(worldX, 0.0, worldZ), yaw) + wander);
+        boolean sprint = raw.sprint() && Math.abs(degrees) < 42.0;
+        PlayerInput base = new PlayerInput(false, false, false, false, raw.jump(), raw.sneak(), sprint);
+        return MoveUtil.getDirectionalInputForDegrees(base, degrees, 18.0F);
+    }
+
+    private PlayerInput walkDirectlyTo(Vec3d targetPos, PlayerInput original, ServerBypassConfig cfg, boolean allowLedgeJump) {
+        Vec3d relative = targetPos.subtract(mc.player.getEntityPos());
+        double horizSq = relative.x * relative.x + relative.z * relative.z;
+        boolean stepUp = allowLedgeJump && targetPos.y > mc.player.getY() + 0.35;
+        if (horizSq < 0.03 && !stepUp) {
+            return original;
+        }
+        double degrees = MathHelper.wrapDegrees(
+                MoveUtil.getDegreesRelativeToView(relative, mc.player.getYaw()));
+        if (horizSq > 4.0 && cfg.moveNoiseDeg > 0.1F) {
+            double t = System.nanoTime() * 1.0E-9;
+            double wander = (Math.sin(t * 2.1 + moveSeed) * 0.65 + Math.cos(t * 4.3 + noiseSeedB) * 0.35) * cfg.moveNoiseDeg;
+            degrees = MathHelper.wrapDegrees(degrees + wander);
+        }
+        boolean shouldJump = original.jump() || (mc.player.isOnGround() && (
+                (stepUp && horizSq < 3.6) || (allowLedgeJump && mc.player.horizontalCollision)
+        ));
+        boolean sprint = mc.player.isOnGround()
+                && !stepUp
+                && Math.abs(degrees) < 42.0
+                && horizSq > 2.4;
+        PlayerInput base = new PlayerInput(false, false, false, false, shouldJump, false, sprint);
+        return MoveUtil.getDirectionalInputForDegrees(base, degrees, 18.0F);
+    }
+
+    @EventHandler
+    public void onRotation(RotationUpdateEvent event) {
+        if (event.getType() != EventType.PRE || mc.player == null || mc.world == null) return;
+        if (mc.currentScreen instanceof GenericContainerScreen) return;
+
+        PveBypass.Profile profile = PveBypass.Profile.byName(bypass.getSelected());
+        ServerBypassConfig cfg = currentBypassConfig();
+        double reach = effectiveReach(profile, cfg);
+
+        if (chestTarget != null) {
+            Vec3d spot = findBlockVisibleSpot(chestTarget, mc.player.getEyePos(), reach, true);
+            updateBlockAim(chestTarget, spot, AimMode.CHEST, profile, cfg, reach);
+        } else if (breakTarget != null) {
+            Vec3d spot = findBlockVisibleSpot(breakTarget, mc.player.getEyePos(), reach, true);
+            updateBlockAim(breakTarget, spot, AimMode.BREAK, profile, cfg, reach);
+        } else if (shootTarget != null) {
+            if (currentShotSolution != null) {
+                boolean targetChanged = aimMode != AimMode.SHOOT || !shootTarget.equals(aimBlock);
+                aimBlock = shootTarget.toImmutable();
+                aimMode = AimMode.SHOOT;
+                aimEntity = null;
+                aimPointFallback = false;
+                aimPoint = currentShotSolution.aimPoint;
+                if (targetChanged) {
+                    beginNewTurn(aimPoint);
+                }
+                applyRotation(profile, cfg, reach, true);
+            } else {
+                updateWalkLook(AimMode.SHOOT);
+            }
+        } else if (dropTarget != null && dropTarget.isAlive()) {
+            if (silent.isValue()) {
+                clearAimPoint();
+                releaseRotation();
+            } else {
+                Vec3d candidate = dropTarget.getEntityPos().add(0, 0.35, 0);
+                if (aimMode != AimMode.DROP || aimEntity != dropTarget || aimPoint == null
+                        || aimPoint.squaredDistanceTo(candidate) > 0.25) {
+                    beginNewTurn(candidate);
+                    aimPoint = candidate;
+                }
+                aimMode = AimMode.DROP;
+                aimBlock = null;
+                aimEntity = dropTarget;
+                releaseRotation();
+            }
+        } else if (placeSoilTarget != null) {
+            Vec3d spot = findTopSpotIfVisible(placeSoilTarget, reach);
+            updateBlockAim(placeSoilTarget, spot, AimMode.PLACE, profile, cfg, reach);
+        } else {
+            clearAimPoint();
+            releaseRotation();
+        }
+    }
+
+    private void updateWalkLook(AimMode mode) {
+        if (silent.isValue()) {
+            clearAimPoint();
+            releaseRotation();
+            return;
+        }
+        if (movement.isActive() && !movement.getPath().isEmpty()) {
+            List<BlockPos> path = movement.getPath();
+            aimBlock = null;
+            aimMode = mode;
+            aimEntity = null;
+            aimPointFallback = true;
+            aimPoint = Vec3d.ofCenter(path.get(Math.min(1, path.size() - 1))).add(0, 0.9, 0);
+        } else {
+            clearAimPoint();
+        }
+        releaseRotation();
+    }
+
+    private void beginNewTurn(Vec3d targetPoint) {
+        if (targetPoint == null || mc.player == null) return;
+        Angle from = activeAngle();
+        Angle desired = MathAngle.calculateAngle(targetPoint);
+        turnTotalDeg = (float) Math.max(1.0, AngleConnection.computeRotationDifference(from, desired));
+        turnArcSign = random.nextBoolean() ? 1.0F : -1.0F;
+    }
+
+    private void updateBlockAim(BlockPos target, Vec3d visibleSpot, AimMode mode, PveBypass.Profile profile, ServerBypassConfig cfg, double reach) {
+        if (visibleSpot == null) {
+            updateWalkLook(mode);
+            return;
+        }
+        boolean targetChanged = aimMode != mode || !target.equals(aimBlock);
+        boolean pointInvalid = !targetChanged && !aimPointFallback
+                && aimPoint != null
+                && (mc.player.getEyePos().squaredDistanceTo(aimPoint) > reach * reach
+                || !hasBlockLineOfSight(mc.player.getEyePos(), aimPoint, target));
+        if (targetChanged || aimPoint == null || pointInvalid || (aimPointFallback && visibleSpot != null)) {
+            aimBlock = target.toImmutable();
+            aimMode = mode;
+            aimEntity = null;
+            aimPointFallback = false;
+            aimPoint = visibleSpot;
+            if (targetChanged) {
+                beginNewTurn(aimPoint);
+            }
+        }
+        applyRotation(profile, cfg, reach, false);
+    }
+
+    private void applyRotation(PveBypass.Profile profile, ServerBypassConfig cfg, double reach, boolean isBowShot) {
+        if (silent.isValue()) {
+            if (aimPoint != null) {
+                Vec3d curvedPoint = computeNonLinearSilentPoint(aimPoint, cfg, reach, isBowShot);
+                PveBypass.rotateTo(curvedPoint, profile, this);
+            }
+        } else {
+            releaseRotation();
+        }
+    }
+
+    private Vec3d computeNonLinearSilentPoint(Vec3d basePoint, ServerBypassConfig cfg, double reach, boolean isBowShot) {
+        Vec3d eyes = mc.player.getEyePos();
+        Angle current = AngleConnection.INSTANCE.isControlledBy(this)
+                ? AngleConnection.INSTANCE.getRotation()
+                : activeAngle();
+        Angle desired = MathAngle.calculateAngle(basePoint);
+        Angle delta = MathAngle.calculateDelta(current, desired);
+        double distDeg = Math.hypot(delta.getYaw(), delta.getPitch());
+
+        double t = System.nanoTime() * 1.0E-9;
+        double nearFactor = isBowShot
+                ? (distDeg < 6.0 ? MathHelper.clamp(distDeg / 20.0, 0.05, 0.35) : 0.85)
+                : (distDeg < 8.0 ? MathHelper.clamp(distDeg / 14.0, 0.15, 0.6) : 1.0);
+        double driftYaw = (Math.sin(t * 2.4 + noiseSeedA) * 0.65 + Math.sin(t * 5.9 + noiseSeedB) * 0.35) * cfg.noiseAmp * nearFactor;
+        double driftPitch = (Math.cos(t * 2.0 + noiseSeedB) * 0.65 + Math.cos(t * 5.1 + noiseSeedA) * 0.35) * cfg.noiseAmp * 0.7 * nearFactor;
+        double jitterYaw = random.nextGaussian() * cfg.jitterAmp * nearFactor;
+        double jitterPitch = random.nextGaussian() * cfg.jitterAmp * 0.75 * nearFactor;
+
+        double arcYaw = 0.0;
+        double arcPitch = 0.0;
+        if (distDeg > 10.0 && turnTotalDeg > 12.0F) {
+            double progress = MathHelper.clamp(1.0 - (distDeg / Math.max(turnTotalDeg, 1.0)), 0.0, 1.0);
+            double sinArc = Math.sin(progress * Math.PI);
+            double arcMag = sinArc * Math.min(distDeg, 55.0) * cfg.arcStrength * turnArcSign;
+            double len = Math.max(distDeg, 1.0E-4);
+            arcYaw = (-delta.getPitch() / len) * arcMag;
+            arcPitch = (delta.getYaw() / len) * arcMag * 0.65;
+        }
+
+        float targetYaw = desired.getYaw() + (float) (arcYaw + driftYaw + jitterYaw);
+        float targetPitch = MathHelper.clamp(
+                desired.getPitch() + (float) (arcPitch + driftPitch + jitterPitch),
+                -89.2F, 89.2F
+        );
+        Angle curved = new Angle(targetYaw, targetPitch);
+
+        if (!isBowShot && distDeg < 10.0 && aimBlock != null && !aimPointFallback) {
+            if (raycastTargetWithAngle(curved, aimBlock, reach) == null) {
+                return basePoint;
+            }
+        }
+        double distToBase = Math.max(1.5, eyes.distanceTo(basePoint));
+        return eyes.add(curved.toVector().multiply(distToBase));
+    }
+
+    private void releaseRotation() {
+        if (AngleConnection.INSTANCE.isControlledBy(this)) {
+            AngleConnection.INSTANCE.release(this);
+        }
+    }
+
+    private Vec3d stableInteractionSpot(BlockPos target, Vec3d currentSpot, double reach) {
+        if (target != null && aimMode != AimMode.DROP && aimMode != AimMode.SHOOT && target.equals(aimBlock)
+                && aimPoint != null && !aimPointFallback
+                && mc.player.getEyePos().squaredDistanceTo(aimPoint) <= reach * reach
+                && hasBlockLineOfSight(mc.player.getEyePos(), aimPoint, target)) {
+            return aimPoint;
+        }
+        return currentSpot;
+    }
+
+    private void clearAimPoint() {
+        aimPoint = null;
+        aimBlock = null;
+        aimMode = null;
+        aimEntity = null;
+        aimPointFallback = false;
+    }
+
+    @EventHandler
+    public void onTick(TickEvent event) {
+        if (mc.player == null || mc.world == null || mc.interactionManager == null) return;
+
+        PveBypass.Profile profile = PveBypass.Profile.byName(bypass.getSelected());
+        ServerBypassConfig cfg = currentBypassConfig();
+        double reach = effectiveReach(profile, cfg);
+        int rad = Math.round(radius.getValue());
+        double maxBowDist = Math.min(bowRange.getValue(), rad + 4.0);
+        int minTreeBlocks = Math.round(minBlocks.getValue());
+        long now = System.currentTimeMillis();
+
+        ignoredUntil.entrySet().removeIf(e -> e.getValue() <= now);
+        meleeUnreachableUntil.entrySet().removeIf(e -> e.getValue() <= now);
+        shotPendingUntil.entrySet().removeIf(e -> e.getValue() <= now);
+        recentlyBroken.entrySet().removeIf(e -> e.getValue() <= now);
+        ignoredDrops.entrySet().removeIf(e -> e.getValue() <= now);
+        checkedChests.entrySet().removeIf(e -> e.getValue() <= now);
+        activeHarvestRoots.removeIf(pos -> !isChorusBlock(mc.world.getBlockState(pos).getBlock()));
+
+        // 0. Открытый сундук
+        if (mc.currentScreen instanceof GenericContainerScreen && mc.player.currentScreenHandler instanceof GenericContainerScreenHandler handler) {
+            stopBreaking();
+            releaseUse();
+            movement.halt();
+            if (!actionTimer.finished(nextDelayMs)) return;
+
+            if (hasInventorySpace()) {
+                int containerSlots = handler.getRows() * 9;
+                for (int i = 0; i < containerSlots; i++) {
+                    ItemStack stack = handler.getSlot(i).getStack();
+                    if (stack.isEmpty() || !isUsefulResource(stack.getItem())) continue;
+                    mc.interactionManager.clickSlot(handler.syncId, i, 0, SlotActionType.QUICK_MOVE, mc.player);
+                    actionTimer.reset();
+                    nextDelayMs = cfg.nextInteractDelayMs(random, profile);
+                    return;
+                }
+            }
+
+            if (chestTarget != null) {
+                checkedChests.put(chestTarget, now + 15_000L);
+                chestTarget = null;
+            }
+            neededFromChest = null;
+            neededToolFromChest = null;
+            mc.player.closeHandledScreen();
+            actionTimer.reset();
+            nextDelayMs = cfg.nextInteractDelayMs(random, profile) + 60L;
+            return;
+        }
+
+        if (mc.currentScreen != null || (mc.player.isUsingItem() && !holdingUse)) {
+            stopBreaking();
+            releaseUse();
+            return;
+        }
+
+        // 0.5 Поход к сундуку
+        if (chestTarget != null) {
+            stopBreaking();
+            releaseUse();
+            clearDropTarget();
+            shootTarget = null;
+            breakTarget = null;
+            placeSoilTarget = null;
+            if (chestStuckTimer.finished(7000L) || !isChestBlock(mc.world.getBlockState(chestTarget).getBlock())) {
+                checkedChests.put(chestTarget, now + 15_000L);
+                chestTarget = null;
+                neededFromChest = null;
+                neededToolFromChest = null;
+            } else {
+                Vec3d spot = stableInteractionSpot(
+                        chestTarget,
+                        findBlockVisibleSpot(chestTarget, mc.player.getEyePos(), reach, false),
+                        reach
+                );
+                if (spot != null) {
+                    rotationWaitTicks = 0;
+                    movement.halt();
+                    BlockHitResult serverHit = raycastTargetWithAngle(AngleConnection.INSTANCE.getServerAngle(), chestTarget, reach);
+                    if (isBlockAimReady(chestTarget, spot, reach, serverHit, cfg, false) && actionTimer.finished(nextDelayMs)) {
+                        BlockHitResult hit = serverHit != null ? serverHit : visibleHit(chestTarget, spot);
+                        if (hit != null) {
+                            actionTimer.reset();
+                            nextDelayMs = cfg.nextInteractDelayMs(random, profile) + 90L;
+                            mc.interactionManager.interactBlock(mc.player, Hand.MAIN_HAND, hit);
+                            mc.player.swingHand(Hand.MAIN_HAND);
+                        }
+                    }
+                } else {
+                    releaseRotation();
+                    if (waitForRotationReturnTick()) {
+                        chestStuckTimer.reset();
+                        return;
+                    }
+                    if (!movement.isActive() && !navigateToBestStand(chestTarget, null)) {
+                        checkedChests.put(chestTarget, now + 15_000L);
+                        chestTarget = null;
+                        neededFromChest = null;
+                        neededToolFromChest = null;
+                        movement.halt();
+                        return;
+                    }
+                    MoveResult chestMove = movement.tick(STAND_ARRIVAL_RADIUS);
+                    if (chestMove == MoveResult.STUCK || chestMove == MoveResult.UNREACHABLE) {
+                        checkedChests.put(chestTarget, now + 15_000L);
+                        chestTarget = null;
+                        neededFromChest = null;
+                        neededToolFromChest = null;
+                        movement.halt();
+                    }
+                }
+                return;
+            }
+        }
+
+        // Обновляем список кустов хоруса
+        if (treeScanTimer.finished(TREE_SCAN_INTERVAL_MS)
+                || (shootTarget == null && breakTarget == null && cachedTrees.isEmpty())) {
+            treeScanTimer.reset();
+            refreshChorusTrees(rad, minTreeBlocks);
+        }
+
+        // Проверяем валидность текущих целей рубки и стрельбы
+        if (breakTarget != null && !isChorusBlock(mc.world.getBlockState(breakTarget).getBlock())) {
+            BlockPos finishedPos = breakTarget.toImmutable();
+            if (isBreaking || finishedPos.equals(lastBreakingPos)) {
+                recentlyBroken.put(finishedPos, now + ROLLBACK_WINDOW_MS);
+                breakCooldownTimer.reset();
+                nextBreakDelayMs = cfg.nextBreakDelayMs(random);
+            }
+            stopBreaking();
+            activeHarvestRoots.remove(breakTarget);
+            breakTarget = null;
+            resetBreakNavigation();
+            movement.halt();
+            treeScanTimer.setMs(TREE_SCAN_INTERVAL_MS);
+        }
+
+        if (shootTarget != null) {
+            if (mc.world.getBlockState(shootTarget).getBlock() != Blocks.CHORUS_FLOWER
+                    || ignoredUntil.containsKey(shootTarget)
+                    || shotPendingUntil.containsKey(shootTarget)) {
+                releaseUse();
+                shootTarget = null;
+                shootStandTarget = null;
+                currentShotSolution = null;
+                movement.halt();
+                treeScanTimer.setMs(TREE_SCAN_INTERVAL_MS);
+            } else if (!meleeUnreachableUntil.containsKey(shootTarget)
+                    && findBlockVisibleSpot(shootTarget, mc.player.getEyePos(), reach, false) != null) {
+                // Если до цветка уже достаём топором — переключаемся с лука на топор
+                releaseUse();
+                breakTarget = shootTarget;
+                shootTarget = null;
+                shootStandTarget = null;
+                currentShotSolution = null;
+                resetBreakNavigation();
+                breakStuckTimer.reset();
+                movement.halt();
+            }
+        }
+
+        // Выбор следующей цели на созревших кустах:
+        // 1) Досягаемые топором цветы -> 2) Недосягаемые топором цветы (лук) -> 3) Корень куста (топор)
+        if (breakTarget == null && shootTarget == null) {
+            BlockPos meleeFlower = findNextMeleeFlower(reach, now);
+            if (meleeFlower != null) {
+                breakTarget = meleeFlower;
+                if (!breakTarget.equals(breakStandOwner)) {
+                    resetBreakNavigation();
+                }
+                breakStuckTimer.reset();
+                movement.halt();
+            } else {
+                BlockPos bowFlower = findNextFlowerToShoot(now);
+                if (bowFlower != null) {
+                    shootTarget = bowFlower;
+                    shootStandTarget = null;
+                    currentShotSolution = null;
+                    shootStuckTimer.reset();
+                    double dist = mc.player.getEyePos().distanceTo(Vec3d.ofCenter(shootTarget));
+                    targetDrawTicks = cfg.nextBowDrawTicks(random, dist);
+                } else {
+                    BlockPos root = findNextRootToChop(reach, now);
+                    if (root != null) {
+                        breakTarget = root;
+                        if (!breakTarget.equals(breakStandOwner)) {
+                            resetBreakNavigation();
+                        }
+                        breakStuckTimer.reset();
+                        movement.halt();
+                    }
+                }
+            }
+        }
+
+        // 1. РУБКА ТОПОРОМ (доступный цветок хоруса ИЛИ корень куста без цветов)
+        if (breakTarget != null) {
+            releaseUse();
+            clearDropTarget();
+            placeSoilTarget = null;
+
+            boolean breakingFlower = mc.world.getBlockState(breakTarget).getBlock() == Blocks.CHORUS_FLOWER;
+            if (breakStuckTimer.finished(2800L)) {
+                if (breakingFlower) {
+                    // Не получилось срубить цветок топором — отдаём его луку
+                    meleeUnreachableUntil.put(breakTarget, now + MELEE_UNREACHABLE_MS);
+                } else {
+                    ignoredUntil.put(breakTarget, now + 12_000L);
+                }
+                stopBreaking();
+                breakTarget = null;
+                resetBreakNavigation();
+                movement.halt();
+                return;
+            }
+
+            Vec3d visibleSpot = findBlockVisibleSpot(breakTarget, mc.player.getEyePos(), reach, false);
+            if (visibleSpot == null) {
+                BlockPos blocker = findBlockingSameTypeChorus(mc.player.getEyePos(), breakTarget, breakingFlower, reach, now);
+                if (blocker != null) {
+                    breakTarget = blocker;
+                    resetBreakNavigation();
+                    breakStuckTimer.reset();
+                    visibleSpot = findBlockVisibleSpot(breakTarget, mc.player.getEyePos(), reach, false);
+                }
+            }
+            visibleSpot = stableInteractionSpot(breakTarget, visibleSpot, reach);
+
+            if (visibleSpot != null) {
+                rotationWaitTicks = 0;
+                if (activeBreakStand != null) {
+                    resetBreakNavigation();
+                }
+                movement.halt();
+                if (autoTool.isValue() && switchAxeSafe(breakTarget, profile, cfg, rad)) {
+                    stopBreaking();
+                    return;
+                }
+
+                boolean startingNewBlock = !isBreaking || !breakTarget.equals(lastBreakingPos);
+                if (startingNewBlock && !breakCooldownTimer.finished(nextBreakDelayMs)) {
+                    return;
+                }
+
+                BlockHitResult serverHit = raycastTargetWithAngle(AngleConnection.INSTANCE.getServerAngle(), breakTarget, reach);
+                if (!isBlockAimReady(breakTarget, visibleSpot, reach, serverHit, cfg, true)) {
+                    aimLossTicks++;
+                    if (aimLossTicks > MAX_AIM_LOSS_TICKS) {
+                        stopBreaking();
+                    }
+                    return;
+                }
+                aimLossTicks = 0;
+
+                BlockHitResult lookHit = serverHit != null ? serverHit : visibleHit(breakTarget, visibleSpot);
+                if (lookHit == null) {
+                    stopBreaking();
+                    return;
+                }
+
+                if (!breakTarget.equals(lastBreakingPos)) {
+                    stopBreaking();
+                    lastBreakingPos = breakTarget.toImmutable();
+                }
+
+                if (mc.interactionManager.updateBlockBreakingProgress(breakTarget, lookHit.getSide())) {
+                    isBreaking = true;
+                    breakStuckTimer.reset();
+                    mc.player.swingHand(Hand.MAIN_HAND);
+                }
+            } else {
+                stopBreaking();
+                releaseRotation();
+                if (waitForRotationReturnTick()) {
+                    breakStuckTimer.reset();
+                    return;
+                }
+                handleBreakNavigation(breakingFlower, reach, now);
+            }
+            return;
+        }
+
+        stopBreaking();
+
+        // 2. СБИВАНИЕ НЕДОСЯГАЕМЫХ ЦВЕТОВ ХОРУСА ЛУКОМ
+        if (shootTarget != null) {
+            clearDropTarget();
+            placeSoilTarget = null;
+
+            if (!hasItemAnywhere(Items.BOW)) {
+                releaseUse();
+                shootTarget = null;
+                currentShotSolution = null;
+                if (tryStartToolRestock(Items.BOW, rad)) return;
+                warnMissing("лука");
+                return;
+            }
+            if (!hasArrowAnywhere()) {
+                releaseUse();
+                shootTarget = null;
+                currentShotSolution = null;
+                if (tryStartChestRestock(Items.ARROW, rad)) return;
+                warnMissing("стрел");
+                return;
+            }
+
+            if (shootStuckTimer.finished(6000L)) {
+                releaseUse();
+                ignoredUntil.put(shootTarget, now + UNREACHABLE_IGNORE_MS);
+                shootTarget = null;
+                shootStandTarget = null;
+                currentShotSolution = null;
+                movement.halt();
+                return;
+            }
+
+            ShotSolution solution = solveBowShot(mc.player.getEyePos(), shootTarget, targetDrawTicks, maxBowDist);
+            if (solution != null) {
+                currentShotSolution = solution;
+                shootStandTarget = null;
+                rotationWaitTicks = 0;
+                movement.halt();
+
+                if (!isPlayerStopped()) {
+                    releaseUse();
+                    return;
+                }
+
+                if (!selectItemSafe(Items.BOW, profile, cfg)) {
+                    releaseUse();
+                    return;
+                }
+
+                if (!holdingUse && !bowCooldownTimer.finished(nextShotCooldownMs)) {
+                    return;
+                }
+
+                if (!holdingUse) {
+                    double angleGap = AngleConnection.computeRotationDifference(activeAngle(), solution.angle);
+                    if (angleGap <= 32.0) {
+                        mc.options.useKey.setPressed(true);
+                        holdingUse = true;
+                        mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
+                        bowDrawTicks = 0;
+                        shootStuckTimer.reset();
+                    }
+                    return;
+                }
+
+                mc.options.useKey.setPressed(true);
+                if (!mc.player.isUsingItem()) {
+                    mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
+                    bowDrawTicks = 0;
+                    return;
+                }
+
+                bowDrawTicks++;
+                if (bowDrawTicks >= targetDrawTicks && isShotAimReady(solution, cfg)) {
+                    mc.options.useKey.setPressed(false);
+                    holdingUse = false;
+                    mc.interactionManager.stopUsingItem(mc.player);
+                    long flightMs = solution.flightTicks * 55L + 450L;
+                    shotPendingUntil.put(shootTarget.toImmutable(), now + flightMs);
+                    bowCooldownTimer.reset();
+                    nextShotCooldownMs = cfg.nextShotCooldownMs(random);
+                    bowDrawTicks = 0;
+                    shootTarget = null;
+                    shootStandTarget = null;
+                    currentShotSolution = null;
+                    treeScanTimer.setMs(TREE_SCAN_INTERVAL_MS);
+                } else if (bowDrawTicks > targetDrawTicks + 35) {
+                    releaseUse();
+                    ignoredUntil.put(shootTarget, now + 10_000L);
+                    shootTarget = null;
+                    currentShotSolution = null;
+                }
+            } else {
+                releaseUse();
+                currentShotSolution = null;
+                releaseRotation();
+                if (waitForRotationReturnTick()) {
+                    shootStuckTimer.reset();
+                    return;
+                }
+
+                if (shootStandTarget == null || isAlreadyAtStand(shootStandTarget)) {
+                    shootStandTarget = findShootingStand(shootTarget, rad, maxBowDist);
+                    if (shootStandTarget == null) {
+                        ignoredUntil.put(shootTarget, now + UNREACHABLE_IGNORE_MS);
+                        shootTarget = null;
+                        movement.halt();
+                        return;
+                    }
+                    if (!movement.navigateTo(shootStandTarget) || movement.getPath().isEmpty()) {
+                        ignoredUntil.put(shootTarget, now + UNREACHABLE_IGNORE_MS);
+                        shootTarget = null;
+                        shootStandTarget = null;
+                        movement.halt();
+                        return;
+                    }
+                } else if (!movement.isActive()) {
+                    if (!movement.navigateTo(shootStandTarget) || movement.getPath().isEmpty()) {
+                        shootStandTarget = null;
+                        movement.halt();
+                        return;
+                    }
+                }
+
+                MoveResult moveResult = movement.tick(STAND_ARRIVAL_RADIUS);
+                if (moveResult == MoveResult.MOVING) {
+                    shootStuckTimer.reset();
+                } else if (moveResult == MoveResult.ARRIVED) {
+                    movement.halt();
+                    if (solveBowShot(mc.player.getEyePos(), shootTarget, targetDrawTicks, maxBowDist) == null) {
+                        ignoredUntil.put(shootTarget, now + 15_000L);
+                        shootTarget = null;
+                        shootStandTarget = null;
+                    }
+                } else if (moveResult == MoveResult.STUCK || moveResult == MoveResult.UNREACHABLE) {
+                    movement.halt();
+                    ignoredUntil.put(shootTarget, now + 15_000L);
+                    shootTarget = null;
+                    shootStandTarget = null;
+                }
+            }
+            return;
+        }
+
+        releaseUse();
+
+        // Ждём прилёта выпущенной стрелы перед подбором/посадкой
+        if (!shotPendingUntil.isEmpty()) {
+            movement.halt();
+            return;
+        }
+
+        // 3. ПОДБОР ДРОПА (сначала цветы хоруса, потом плоды)
+        if (!pickupDrops.isValue() && dropTarget != null) {
+            clearDropTarget();
+        }
+        if (pickupDrops.isValue()) {
+            if (dropTarget != null && (!dropTarget.isAlive() || !canPickupItem(dropTarget.getStack()) || isDropTooHigh(dropTarget))) {
+                clearDropTarget();
+            }
+            if (dropTarget != null) {
+                double distanceSq = mc.player.squaredDistanceTo(dropTarget);
+                if (distanceSq < lastDropDistanceSq - 0.15) {
+                    dropStuckTimer.reset();
+                    lastDropDistanceSq = distanceSq;
+                }
+            }
+            if (dropTarget != null && dropStuckTimer.finished(DROP_STUCK_MS)) {
+                ignoredDrops.put(dropTarget.getId(), now + DROP_IGNORE_MS);
+                clearDropTarget();
+            }
+            if (dropTarget == null) {
+                dropTarget = findNearestDrop(rad);
+                directDropWalk = false;
+                dropStuckTimer.reset();
+                if (dropTarget != null) {
+                    lastDropDistanceSq = mc.player.squaredDistanceTo(dropTarget);
+                    movement.halt();
+                }
+            }
+            if (dropTarget != null) {
+                placeSoilTarget = null;
+                releaseRotation();
+                if (waitForRotationReturnTick()) {
+                    return;
+                }
+
+                BlockPos dropPos = dropTarget.getBlockPos();
+                if (canWalkDirectlyTo(dropTarget.getEntityPos())) {
+                    directDropWalk = true;
+                    movement.halt();
+                } else {
+                    directDropWalk = false;
+                    boolean dropMoved = !dropPos.equals(movement.getDestination());
+                    if (!movement.isActive() || (dropMoved && repathTimer.finished(650L))) {
+                        repathTimer.reset();
+                        if (!movement.navigateTo(dropPos) || movement.getPath().isEmpty()) {
+                            double dx = dropTarget.getX() - mc.player.getX();
+                            double dz = dropTarget.getZ() - mc.player.getZ();
+                            if ((dx * dx + dz * dz) <= 6.25 && dropTarget.getY() <= mc.player.getY() + 1.15) {
+                                directDropWalk = true;
+                                movement.halt();
+                            } else {
+                                ignoredDrops.put(dropTarget.getId(), now + DROP_IGNORE_MS);
+                                clearDropTarget();
+                            }
+                            return;
+                        }
+                    }
+                    MoveResult moveResult = movement.tick(DROP_ARRIVAL_RADIUS);
+                    if (moveResult == MoveResult.ARRIVED) {
+                        movement.halt();
+                        if (canWalkDirectlyTo(dropTarget.getEntityPos())) {
+                            directDropWalk = true;
+                        } else {
+                            ignoredDrops.put(dropTarget.getId(), now + DROP_IGNORE_MS);
+                            clearDropTarget();
+                        }
+                    } else if (moveResult == MoveResult.STUCK || moveResult == MoveResult.UNREACHABLE) {
+                        ignoredDrops.put(dropTarget.getId(), now + DROP_IGNORE_MS);
+                        clearDropTarget();
+                    }
+                }
+                return;
+            }
+        }
+
+        // 4. ПОСАДКА ЦВЕТОВ ХОРУСА НА ГОТОВЫЙ ЭНДЕРНЯК
+        BlockPos soil = findPlantableEndStone(rad);
+        if (soil != null) {
+            if (!hasItemAnywhere(Items.CHORUS_FLOWER)) {
+                placeSoilTarget = null;
+                if (tryStartChestRestock(Items.CHORUS_FLOWER, rad)) return;
+                warnMissing("цветов хоруса");
+                movement.halt();
+                return;
+            }
+
+            placeSoilTarget = soil;
+            BlockPos flowerPos = soil.up();
+            boolean standingOnSpot = mc.player.getBoundingBox().intersects(new Box(flowerPos));
+            Vec3d topSpot = standingOnSpot ? null : stableInteractionSpot(soil, findTopSpotIfVisible(soil, reach), reach);
+
+            if (topSpot == null) {
+                releaseRotation();
+                if (waitForRotationReturnTick()) return;
+                if (!movement.isActive() && !navigateToBestStand(soil, flowerPos)) {
+                    ignoredUntil.put(soil, now + 10_000L);
+                    placeSoilTarget = null;
+                    movement.halt();
+                    return;
+                }
+                MoveResult plantMove = movement.tick(STAND_ARRIVAL_RADIUS);
+                if (plantMove == MoveResult.STUCK || plantMove == MoveResult.UNREACHABLE) {
+                    ignoredUntil.put(soil, now + 10_000L);
+                    placeSoilTarget = null;
+                    movement.halt();
+                }
+                return;
+            }
+
+            rotationWaitTicks = 0;
+            movement.halt();
+            if (!isAimAligned(topSpot, cfg)) return;
+            BlockHitResult hit = new BlockHitResult(topSpot, Direction.UP, soil, false);
+            if (actionTimer.finished(nextDelayMs) && selectItemSafe(Items.CHORUS_FLOWER, profile, cfg)) {
+                actionTimer.reset();
+                nextDelayMs = cfg.nextInteractDelayMs(random, profile);
+                mc.interactionManager.interactBlock(mc.player, Hand.MAIN_HAND, hit);
+                mc.player.swingHand(Hand.MAIN_HAND);
+                placeSoilTarget = null;
+                treeScanTimer.setMs(TREE_SCAN_INTERVAL_MS);
+            }
+            return;
+        }
+
+        // 5. ОЖИДАНИЕ РОСТА ХОРУСА ДО ЗАДАННОГО КОЛИЧЕСТВА БЛОКОВ
+        placeSoilTarget = null;
+        movement.halt();
+        releaseRotation();
+    }
+
+    private void refreshChorusTrees(int rad, int minTreeBlocks) {
+        cachedTrees.clear();
+        BlockPos origin = mc.player.getBlockPos();
+        int ox = origin.getX();
+        int oy = origin.getY();
+        int oz = origin.getZ();
+
+        Set<BlockPos> allChorus = new HashSet<>();
+        BlockPos.Mutable mutable = new BlockPos.Mutable();
+        for (int dx = -rad; dx <= rad; dx++) {
+            for (int dz = -rad; dz <= rad; dz++) {
+                if (dx * dx + dz * dz > rad * rad) continue;
+                for (int dy = SCAN_MIN_DY; dy <= SCAN_MAX_DY; dy++) {
+                    mutable.set(ox + dx, oy + dy, oz + dz);
+                    Block b = mc.world.getBlockState(mutable).getBlock();
+                    if (isChorusBlock(b)) {
+                        allChorus.add(mutable.toImmutable());
+                    }
+                }
+            }
+        }
+        if (allChorus.isEmpty()) return;
+
+        Set<BlockPos> visited = new HashSet<>();
+        for (BlockPos start : allChorus) {
+            if (visited.contains(start)) continue;
+
+            List<BlockPos> flowers = new ArrayList<>();
+            List<BlockPos> plants = new ArrayList<>();
+            BlockPos rootBase = null;
+            BlockPos lowestBlock = start;
+            boolean allMature = true;
+
+            Queue<BlockPos> queue = new ArrayDeque<>();
+            queue.add(start);
+            visited.add(start);
+
+            while (!queue.isEmpty()) {
+                BlockPos cur = queue.poll();
+                BlockState state = mc.world.getBlockState(cur);
+                Block block = state.getBlock();
+
+                if (cur.getY() < lowestBlock.getY()) {
+                    lowestBlock = cur;
+                }
+                if (mc.world.getBlockState(cur.down()).getBlock() == Blocks.END_STONE) {
+                    if (rootBase == null || cur.getY() < rootBase.getY()) {
+                        rootBase = cur;
+                    }
+                }
+
+                if (block == Blocks.CHORUS_FLOWER) {
+                    flowers.add(cur);
+                    int age = state.contains(ChorusFlowerBlock.AGE) ? state.get(ChorusFlowerBlock.AGE) : 0;
+                    if (age < 5) {
+                        allMature = false;
+                    }
+                } else if (block == Blocks.CHORUS_PLANT) {
+                    plants.add(cur);
+                }
+
+                for (Direction dir : Direction.values()) {
+                    BlockPos next = cur.offset(dir);
+                    if (allChorus.contains(next) && visited.add(next)) {
+                        queue.add(next);
+                    }
+                }
+            }
+
+            if (rootBase == null) {
+                rootBase = lowestBlock;
+            }
+            ChorusTree tree = new ChorusTree(rootBase, flowers, plants, allMature);
+            cachedTrees.add(tree);
+
+            boolean reachedTarget = tree.totalBlocks() >= minTreeBlocks;
+            boolean fullyGrown = harvestDead.isValue() && tree.allMature && !tree.plants.isEmpty();
+            boolean flowerlessStem = tree.flowers.isEmpty() && !tree.plants.isEmpty();
+            if (reachedTarget || fullyGrown || flowerlessStem) {
+                activeHarvestRoots.add(rootBase);
+            }
+        }
+    }
+
+    private BlockPos findNextMeleeFlower(double reach, long now) {
+        Vec3d eyes = mc.player.getEyePos();
+        int playerY = mc.player.getBlockPos().getY();
+        List<BlockPos> flowers = new ArrayList<>();
+
+        for (ChorusTree tree : cachedTrees) {
+            if (!activeHarvestRoots.contains(tree.rootBase)) continue;
+            for (BlockPos flower : tree.flowers) {
+                if (ignoredUntil.containsKey(flower)
+                        || meleeUnreachableUntil.containsKey(flower)
+                        || shotPendingUntil.containsKey(flower)) {
+                    continue;
+                }
+                if (mc.world.getBlockState(flower).getBlock() != Blocks.CHORUS_FLOWER) continue;
+                if (isRolledBackBlock(flower, now)) continue;
+                // Быстрый вертикальный отсев заведомо слишком высоких цветков (отдаём их луку)
+                if (flower.getY() > playerY + MathHelper.ceil(reach) + 3) continue;
+                flowers.add(flower);
+            }
+        }
+        if (flowers.isEmpty()) return null;
+
+        flowers.sort(Comparator.comparingDouble(pos -> eyes.squaredDistanceTo(Vec3d.ofCenter(pos))));
+
+        // Сначала проверяем цветки, до которых уже достаём топором с места
+        for (BlockPos flower : flowers) {
+            if (findBlockVisibleSpot(flower, eyes, reach, false) != null) {
+                return flower;
+            }
+        }
+
+        // Затем проверяем цветки, к которым можно подойти и срубить топором
+        for (BlockPos flower : flowers) {
+            BlockPos blocker = populateBreakStandCandidates(flower, true, reach, now);
+            if (blocker != null) {
+                resetBreakNavigation();
+                return blocker;
+            }
+            if (hasNavigableBreakStand()) {
+                return flower;
+            }
+            resetBreakNavigation();
+        }
+        return null;
+    }
+
+    private BlockPos findNextFlowerToShoot(long now) {
+        Vec3d eyes = mc.player.getEyePos();
+        BlockPos best = null;
+        double bestScore = Double.MAX_VALUE;
+        for (ChorusTree tree : cachedTrees) {
+            if (!activeHarvestRoots.contains(tree.rootBase)) continue;
+            for (BlockPos flower : tree.flowers) {
+                if (ignoredUntil.containsKey(flower) || shotPendingUntil.containsKey(flower)) continue;
+                if (mc.world.getBlockState(flower).getBlock() != Blocks.CHORUS_FLOWER) continue;
+                double distSq = eyes.squaredDistanceTo(Vec3d.ofCenter(flower));
+                double score = distSq - (flower.getY() - mc.player.getY()) * 2.0;
+                if (score < bestScore) {
+                    bestScore = score;
+                    best = flower;
+                }
+            }
+        }
+        return best;
+    }
+
+    private BlockPos findNextRootToChop(double reach, long now) {
+        Vec3d eyes = mc.player.getEyePos();
+        List<BlockPos> candidates = new ArrayList<>();
+        for (ChorusTree tree : cachedTrees) {
+            if (!activeHarvestRoots.contains(tree.rootBase)) continue;
+            // Не рубим корень, пока на этом кусте ещё висит хоть один цветок
+            if (!tree.flowers.isEmpty()) continue;
+            if (tree.plants.isEmpty()) continue;
+
+            BlockPos root = tree.rootBase;
+            if (!isChorusPlant(mc.world.getBlockState(root).getBlock())) {
+                root = tree.plants.stream()
+                        .min(Comparator.comparingInt(BlockPos::getY))
+                        .orElse(null);
+            }
+            if (root == null || ignoredUntil.containsKey(root) || isRolledBackBlock(root, now)) continue;
+            candidates.add(root);
+        }
+        if (candidates.isEmpty()) return null;
+
+        candidates.sort(Comparator.comparingDouble(pos -> eyes.squaredDistanceTo(Vec3d.ofCenter(pos))));
+        for (BlockPos root : candidates) {
+            if (findBlockVisibleSpot(root, eyes, reach, false) != null) {
+                return root;
+            }
+            BlockPos blocker = populateBreakStandCandidates(root, false, reach, now);
+            if (blocker != null) {
+                resetBreakNavigation();
+                return blocker;
+            }
+            if (hasNavigableBreakStand()) {
+                return root;
+            }
+            ignoredUntil.put(root, now + UNREACHABLE_IGNORE_MS);
+            resetBreakNavigation();
+        }
+        return null;
+    }
+
+    private ShotSolution solveBowShot(Vec3d eyes, BlockPos targetPos, int drawTicks, double maxRange) {
+        if (mc.world == null || mc.player == null || eyes == null || targetPos == null) {
+            return null;
+        }
+        Vec3d launch = new Vec3d(eyes.x, eyes.y - 0.1, eyes.z);
+        Vec3d center = Vec3d.ofCenter(targetPos);
+        if (launch.squaredDistanceTo(center) > maxRange * maxRange) {
+            return null;
+        }
+
+        float f = drawTicks / 20.0F;
+        float pull = Math.min(1.0F, (f * f + f * 2.0F) / 3.0F);
+        double speed = pull * 3.0;
+        if (speed < 1.0) return null;
+
+        Vec3d[] targetPoints = {
+                center,
+                center.add(0, 0.22, 0),
+                center.add(0, -0.22, 0),
+                center.add(0.26, 0, 0),
+                center.add(-0.26, 0, 0),
+                center.add(0, 0, 0.26),
+                center.add(0, 0, -0.26)
+        };
+
+        for (Vec3d tp : targetPoints) {
+            ShotSolution candidate = simulateBallisticAim(launch, tp, targetPos, speed);
+            if (candidate != null) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    private ShotSolution simulateBallisticAim(Vec3d launch, Vec3d targetPoint, BlockPos targetPos, double speed) {
+        double dx = targetPoint.x - launch.x;
+        double dz = targetPoint.z - launch.z;
+        double dy = targetPoint.y - launch.y;
+        double horiz = Math.hypot(dx, dz);
+
+        float yaw = horiz > 1.0E-4
+                ? (float) MathHelper.wrapDegrees(Math.toDegrees(Math.atan2(dz, dx)) - 90.0)
+                : mc.player.getYaw();
+        float pitch = (float) MathHelper.clamp(-Math.toDegrees(Math.atan2(dy, Math.max(horiz, 1.0E-4))), -89.0, 89.0);
+
+        for (int iter = 0; iter < 7; iter++) {
+            Angle angle = new Angle(yaw, pitch);
+            Vec3d vel = angle.toVector().multiply(speed);
+            Vec3d pos = launch;
+            double prevHoriz = 0.0;
+            boolean reached = false;
+            double simY = pos.y;
+
+            for (int tick = 1; tick <= 45; tick++) {
+                Vec3d next = pos.add(vel);
+                double nextHoriz = Math.hypot(next.x - launch.x, next.z - launch.z);
+                if (horiz < 0.2) {
+                    if (next.y >= targetPoint.y) {
+                        reached = true;
+                        simY = next.y;
+                        break;
+                    }
+                } else if (nextHoriz >= horiz) {
+                    double denom = Math.max(nextHoriz - prevHoriz, 1.0E-5);
+                    double alpha = MathHelper.clamp((horiz - prevHoriz) / denom, 0.0, 1.0);
+                    simY = pos.y + (next.y - pos.y) * alpha;
+                    reached = true;
+                    break;
+                }
+                pos = next;
+                prevHoriz = nextHoriz;
+                vel = vel.multiply(0.99).add(0.0, -0.05, 0.0);
+            }
+
+            if (!reached) {
+                return null;
+            }
+            double errY = targetPoint.y - simY;
+            if (Math.abs(errY) < 0.03) {
+                break;
+            }
+            pitch = (float) MathHelper.clamp(
+                    pitch - Math.toDegrees(Math.atan2(errY, Math.max(horiz, 0.6))) * 0.88,
+                    -89.0, 89.0
+            );
+        }
+
+        Angle finalAngle = new Angle(yaw, pitch);
+        Vec3d vel = finalAngle.toVector().multiply(speed);
+        Vec3d pos = launch;
+        for (int tick = 1; tick <= 48; tick++) {
+            Vec3d next = pos.add(vel);
+            BlockHitResult hit = mc.world.raycast(new RaycastContext(
+                    pos, next,
+                    RaycastContext.ShapeType.COLLIDER,
+                    RaycastContext.FluidHandling.NONE,
+                    mc.player
+            ));
+            if (hit != null && hit.getType() == HitResult.Type.BLOCK) {
+                if (hit.getBlockPos().equals(targetPos)) {
+                    double rayDist = Math.max(4.0, launch.distanceTo(targetPoint));
+                    Vec3d aimPt = mc.player.getEyePos().add(finalAngle.toVector().multiply(rayDist));
+                    return new ShotSolution(finalAngle, aimPt, tick);
+                }
+                return null;
+            }
+            pos = next;
+            vel = vel.multiply(0.99).add(0.0, -0.05, 0.0);
+        }
+        return null;
+    }
+
+    private BlockPos findShootingStand(BlockPos flowerPos, int rad, double maxBowDist) {
+        BlockPos playerPos = mc.player.getBlockPos();
+        int searchRad = Math.min(rad, Math.min((int) maxBowDist, 10));
+        List<BlockPos> candidates = new ArrayList<>();
+        BlockPos.Mutable mutable = new BlockPos.Mutable();
+
+        for (int dx = -searchRad; dx <= searchRad; dx++) {
+            for (int dz = -searchRad; dz <= searchRad; dz++) {
+                int horizSq = dx * dx + dz * dz;
+                if (horizSq < 4 || horizSq > searchRad * searchRad) continue;
+                for (int dy = -2; dy <= 2; dy++) {
+                    mutable.set(flowerPos.getX() + dx, playerPos.getY() + dy, flowerPos.getZ() + dz);
+                    if (AStarPathfinder.isStandable(mutable) && !isAlreadyAtStand(mutable)) {
+                        candidates.add(mutable.toImmutable());
+                    }
+                }
+            }
+        }
+        if (candidates.isEmpty()) return null;
+
+        candidates.sort(Comparator.comparingDouble(pos -> pos.getSquaredDistance(playerPos)));
+        int checked = 0;
+        for (BlockPos stand : candidates) {
+            if (++checked > 36) break;
+            Vec3d standEyes = new Vec3d(stand.getX() + 0.5, stand.getY() + 1.62, stand.getZ() + 0.5);
+            if (solveBowShot(standEyes, flowerPos, targetDrawTicks, maxBowDist) != null) {
+                return stand;
+            }
+        }
+        return null;
+    }
+
+    private boolean isShotAimReady(ShotSolution solution, ServerBypassConfig cfg) {
+        Angle server = AngleConnection.INSTANCE.getServerAngle();
+        if (server == null || solution == null) return false;
+        if (AngleConnection.computeRotationDifference(solution.angle, server) > cfg.bowAimToleranceDeg) {
+            return false;
+        }
+        if (silent.isValue()) {
+            return AngleConnection.INSTANCE.isControlledBy(this)
+                    && AngleConnection.computeRotationDifference(solution.angle, AngleConnection.INSTANCE.getRotation()) <= cfg.bowAimToleranceDeg;
+        }
+        return AngleConnection.computeRotationDifference(solution.angle, MathAngle.cameraAngle()) <= cfg.bowAimToleranceDeg;
+    }
+
+    private void handleBreakNavigation(boolean breakingFlower, double reach, long now) {
+        if (!breakTarget.equals(breakStandOwner)) {
+            BlockPos blocker = populateBreakStandCandidates(breakTarget, breakingFlower, reach, now);
+            if (blocker != null) {
+                breakTarget = blocker;
+                resetBreakNavigation();
+                breakStuckTimer.reset();
+                populateBreakStandCandidates(breakTarget, breakingFlower, reach, now);
+            }
+        }
+
+        if (activeBreakStand == null) {
+            if (!advanceToNextBreakStand()) {
+                failBreakNavigation(breakingFlower, now);
+                return;
+            }
+        } else if (!movement.isActive()) {
+            if (!movement.navigateTo(activeBreakStand) || movement.getPath().isEmpty()) {
+                movement.halt();
+                activeBreakStand = null;
+                if (!advanceToNextBreakStand()) {
+                    failBreakNavigation(breakingFlower, now);
+                }
+                return;
+            }
+        }
+
+        MoveResult moveResult = movement.tick(STAND_ARRIVAL_RADIUS);
+        if (moveResult == MoveResult.MOVING) {
+            breakStuckTimer.reset();
+        } else if (moveResult == MoveResult.ARRIVED) {
+            movement.halt();
+            if (findBlockVisibleSpot(breakTarget, mc.player.getEyePos(), reach, false) != null) {
+                activeBreakStand = null;
+                breakStuckTimer.reset();
+                return;
+            }
+            activeBreakStand = null;
+            breakStuckTimer.reset();
+            if (!advanceToNextBreakStand()) {
+                failBreakNavigation(breakingFlower, now);
+            }
+        } else if (moveResult == MoveResult.STUCK || moveResult == MoveResult.UNREACHABLE) {
+            movement.halt();
+            activeBreakStand = null;
+            breakStuckTimer.reset();
+            if (!advanceToNextBreakStand()) {
+                failBreakNavigation(breakingFlower, now);
+            }
+        }
+    }
+
+    private void failBreakNavigation(boolean breakingFlower, long now) {
+        if (breakTarget != null) {
+            if (breakingFlower) {
+                meleeUnreachableUntil.put(breakTarget, now + MELEE_UNREACHABLE_MS);
+            } else {
+                ignoredUntil.put(breakTarget, now + UNREACHABLE_IGNORE_MS);
+            }
+        }
+        breakTarget = null;
+        resetBreakNavigation();
+        movement.halt();
+    }
+
+    private BlockPos populateBreakStandCandidates(BlockPos target, boolean targetIsFlower, double reach, long now) {
+        resetBreakNavigation();
+        breakStandOwner = target.toImmutable();
+
+        double safeReach = Math.max(1.5, reach - 0.06);
+        double safeReachSq = safeReach * safeReach;
+        List<BlockPos> raw = new ArrayList<>(AStarPathfinder.resolveStandPositions(target));
+
+        // Дополнительно проверяем точки на уровне игрока (актуально для цветов хоруса на высоте 2–5 блоков)
+        int playerY = mc.player.getBlockPos().getY();
+        int horizRad = MathHelper.ceil(safeReach);
+        List<BlockPos> extra = new ArrayList<>();
+        BlockPos.Mutable mutable = new BlockPos.Mutable();
+        for (int dx = -horizRad; dx <= horizRad; dx++) {
+            for (int dz = -horizRad; dz <= horizRad; dz++) {
+                if (dx * dx + dz * dz > horizRad * horizRad + 1) continue;
+                for (int dy = -1; dy <= 2; dy++) {
+                    mutable.set(target.getX() + dx, playerY + dy, target.getZ() + dz);
+                    if (eyeDistanceSqToBlock(mutable, target) > safeReachSq) continue;
+                    if (AStarPathfinder.isStandable(mutable)) {
+                        BlockPos pos = mutable.toImmutable();
+                        if (!raw.contains(pos)) {
+                            extra.add(pos);
+                        }
+                    }
+                }
+            }
+        }
+        BlockPos playerPos = mc.player.getBlockPos();
+        extra.sort(Comparator.comparingDouble(pos -> pos.getSquaredDistance(playerPos)));
+        raw.addAll(extra);
+
+        BlockPos closestBlockedBlocker = null;
+        double closestBlockedDist = Double.MAX_VALUE;
+        for (BlockPos stand : raw) {
+            BlockPos immutable = stand.toImmutable();
+            if (breakStandCandidates.contains(immutable)) continue;
+            if (eyeDistanceSqToBlock(immutable, target) > safeReachSq) continue;
+
+            Vec3d standEyes = new Vec3d(immutable.getX() + 0.5, immutable.getY() + 1.62, immutable.getZ() + 0.5);
+            if (findBlockVisibleSpot(target, standEyes, safeReach, false) != null) {
+                breakStandCandidates.add(immutable);
+            } else if (breakStandCandidates.isEmpty()) {
+                BlockPos blocker = findBlockingSameTypeChorus(standEyes, target, targetIsFlower, safeReach, now);
+                if (blocker != null) {
+                    double d = standEyes.squaredDistanceTo(Vec3d.ofCenter(blocker));
+                    if (d < closestBlockedDist) {
+                        closestBlockedDist = d;
+                        closestBlockedBlocker = blocker;
+                    }
+                }
+            }
+        }
+        return breakStandCandidates.isEmpty() ? closestBlockedBlocker : null;
+    }
+
+    private boolean hasNavigableBreakStand() {
+        BlockPos playerPos = mc.player.getBlockPos();
+        for (BlockPos candidate : breakStandCandidates) {
+            if (!candidate.equals(playerPos) && !isAlreadyAtStand(candidate)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean advanceToNextBreakStand() {
+        BlockPos playerPos = mc.player.getBlockPos();
+        while (breakStandIndex < breakStandCandidates.size()) {
+            BlockPos candidate = breakStandCandidates.get(breakStandIndex++);
+            if (candidate.equals(playerPos) || isAlreadyAtStand(candidate)) {
+                continue;
+            }
+            if (movement.navigateTo(candidate) && !movement.getPath().isEmpty()) {
+                activeBreakStand = candidate;
+                breakStuckTimer.reset();
+                return true;
+            }
+            movement.halt();
+        }
+        activeBreakStand = null;
+        return false;
+    }
+
+    private BlockPos findPlantableEndStone(int rad) {
+        BlockPos origin = mc.player.getBlockPos();
+        BlockPos best = null;
+        double bestDist = Double.MAX_VALUE;
+        BlockPos.Mutable mutable = new BlockPos.Mutable();
+
+        for (int dx = -rad; dx <= rad; dx++) {
+            for (int dz = -rad; dz <= rad; dz++) {
+                if (dx * dx + dz * dz > rad * rad) continue;
+                for (int dy = -3; dy <= 3; dy++) {
+                    mutable.set(origin.getX() + dx, origin.getY() + dy, origin.getZ() + dz);
+                    if (ignoredUntil.containsKey(mutable)) continue;
+                    if (mc.world.getBlockState(mutable).getBlock() != Blocks.END_STONE) continue;
+                    BlockPos flowerPos = mutable.up();
+                    if (!canPlantChorusAt(flowerPos)) continue;
+                    double d = origin.getSquaredDistance(mutable);
+                    if (d < bestDist) {
+                        bestDist = d;
+                        best = mutable.toImmutable();
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private boolean canPlantChorusAt(BlockPos flowerPos) {
+        if (!mc.world.getBlockState(flowerPos).isAir()) return false;
+        if (!mc.world.getBlockState(flowerPos.up()).isAir()) return false;
+        if (mc.world.getBlockState(flowerPos.down()).getBlock() != Blocks.END_STONE) return false;
+        for (Direction dir : HORIZONTAL_DIRS) {
+            if (!mc.world.getBlockState(flowerPos.offset(dir)).isAir()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean isRolledBackBlock(BlockPos pos, long now) {
+        Long brokenUntil = recentlyBroken.get(pos);
+        if (brokenUntil != null && brokenUntil > now) {
+            recentlyBroken.remove(pos);
+            BlockPos immutable = pos.toImmutable();
+            int count = rollbackCounts.merge(immutable, 1, Integer::sum);
+            long ignoreTime = count >= 2 ? 60_000L : 20_000L;
+            if (mc.world.getBlockState(immutable).getBlock() == Blocks.CHORUS_FLOWER) {
+                meleeUnreachableUntil.put(immutable, now + ignoreTime);
+            } else {
+                ignoredUntil.put(immutable, now + ignoreTime);
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private Box safeInteractionBox(BlockPos pos) {
+        BlockState state = mc.world.getBlockState(pos);
+        VoxelShape shape = state.getOutlineShape(mc.world, pos);
+        Box raw = shape.isEmpty() ? new Box(pos) : shape.getBoundingBox().offset(pos);
+        double dx = Math.min(0.06, (raw.maxX - raw.minX) * 0.16);
+        double dy = Math.min(0.06, (raw.maxY - raw.minY) * 0.16);
+        double dz = Math.min(0.06, (raw.maxZ - raw.minZ) * 0.16);
+        return raw.contract(dx, dy, dz);
+    }
+
+    private boolean hasBlockLineOfSight(Vec3d eyes, Vec3d point, BlockPos target) {
+        BlockHitResult result = mc.world.raycast(new RaycastContext(
+                eyes, point,
+                RaycastContext.ShapeType.OUTLINE,
+                RaycastContext.FluidHandling.NONE,
+                mc.player));
+        return result == null || result.getType() != HitResult.Type.BLOCK || result.getBlockPos().equals(target);
+    }
+
+    private Vec3d findBlockVisibleSpot(BlockPos pos, Vec3d eyes, double reach, boolean humanized) {
+        if (mc.world == null || mc.player == null || pos == null || eyes == null) {
+            return null;
+        }
+        double reachSq = reach * reach;
+        Box box = safeInteractionBox(pos);
+        Vec3d closest = new Vec3d(
+                MathHelper.clamp(eyes.x, box.minX, box.maxX),
+                MathHelper.clamp(eyes.y, box.minY, box.maxY),
+                MathHelper.clamp(eyes.z, box.minZ, box.maxZ)
+        );
+        if (eyes.squaredDistanceTo(closest) > reachSq) {
+            return null;
+        }
+
+        Vec3d center = box.getCenter();
+        Vec3d[] preferred = {
+                new Vec3d(center.x, box.minY, center.z),
+                new Vec3d(box.minX, center.y, center.z),
+                new Vec3d(box.maxX, center.y, center.z),
+                new Vec3d(center.x, center.y, box.minZ),
+                new Vec3d(center.x, center.y, box.maxZ),
+                new Vec3d(center.x, box.maxY, center.z),
+                center
+        };
+
+        Vec3d chosen = null;
+        double bestDistSq = Double.MAX_VALUE;
+        for (Vec3d candidate : preferred) {
+            double distSq = eyes.squaredDistanceTo(candidate);
+            if (distSq <= reachSq && distSq < bestDistSq && hasBlockLineOfSight(eyes, candidate, pos)) {
+                bestDistSq = distSq;
+                chosen = candidate;
+            }
+        }
+        if (chosen == null) {
+            Vec3d insetClosest = closest.lerp(center, 0.30);
+            if (eyes.squaredDistanceTo(insetClosest) <= reachSq && hasBlockLineOfSight(eyes, insetClosest, pos)) {
+                chosen = insetClosest;
+            } else if (hasBlockLineOfSight(eyes, closest, pos)) {
+                chosen = closest;
+            }
+        }
+        if (chosen == null || !humanized) {
+            return chosen;
+        }
+
+        Box inner = box.contract(
+                Math.min(0.06, (box.maxX - box.minX) * 0.2),
+                Math.min(0.06, (box.maxY - box.minY) * 0.2),
+                Math.min(0.06, (box.maxZ - box.minZ) * 0.2)
+        );
+        double jitterRadius = 0.06;
+        Vec3d offsetPoint = new Vec3d(
+                MathHelper.clamp(chosen.x + (random.nextDouble() * 2.0 - 1.0) * jitterRadius, inner.minX, inner.maxX),
+                MathHelper.clamp(chosen.y + (random.nextDouble() * 2.0 - 1.0) * jitterRadius, inner.minY, inner.maxY),
+                MathHelper.clamp(chosen.z + (random.nextDouble() * 2.0 - 1.0) * jitterRadius, inner.minZ, inner.maxZ)
+        );
+        if (eyes.squaredDistanceTo(offsetPoint) <= reachSq && hasBlockLineOfSight(eyes, offsetPoint, pos)) {
+            return offsetPoint;
+        }
+        return chosen;
+    }
+
+    private Vec3d findTopSpotIfVisible(BlockPos soil, double reach) {
+        Vec3d eyes = mc.player.getEyePos();
+        if (eyes.y <= soil.getY() + 1.02) {
+            return null;
+        }
+        Vec3d top = Vec3d.ofCenter(soil).add(0, 0.5, 0);
+        if (eyes.squaredDistanceTo(top) > reach * reach) {
+            return null;
+        }
+        BlockHitResult hit = mc.world.raycast(new RaycastContext(
+                eyes, top, RaycastContext.ShapeType.OUTLINE, RaycastContext.FluidHandling.NONE, mc.player
+        ));
+        if (hit.getType() == HitResult.Type.MISS || hit.getBlockPos().equals(soil)) {
+            return top;
+        }
+        return null;
+    }
+
+    // Никогда не ломаем стебель CHORUS_PLANT ради цветка, иначе цветок сверху пропадёт без дропа
+    private BlockPos findBlockingSameTypeChorus(Vec3d eyes, BlockPos target, boolean targetIsFlower, double reach, long now) {
+        Vec3d center = Vec3d.ofCenter(target);
+        BlockHitResult hit = mc.world.raycast(new RaycastContext(
+                eyes, center, RaycastContext.ShapeType.OUTLINE, RaycastContext.FluidHandling.NONE, mc.player
+        ));
+        if (hit != null && hit.getType() == HitResult.Type.BLOCK) {
+            BlockPos hitPos = hit.getBlockPos();
+            Block hitBlock = mc.world.getBlockState(hitPos).getBlock();
+            boolean sameType = targetIsFlower ? (hitBlock == Blocks.CHORUS_FLOWER) : isChorusPlant(hitBlock);
+            if (!hitPos.equals(target)
+                    && sameType
+                    && !ignoredUntil.containsKey(hitPos)
+                    && (!targetIsFlower || !meleeUnreachableUntil.containsKey(hitPos))
+                    && !isRolledBackBlock(hitPos, now)
+                    && findBlockVisibleSpot(hitPos, eyes, reach, false) != null) {
+                return hitPos.toImmutable();
+            }
+        }
+        return null;
+    }
+
+    private double eyeDistanceSqToBlock(BlockPos stand, BlockPos target) {
+        double ex = stand.getX() + 0.5;
+        double ey = stand.getY() + 1.62;
+        double ez = stand.getZ() + 0.5;
+        double nx = MathHelper.clamp(ex, target.getX(), target.getX() + 1.0);
+        double ny = MathHelper.clamp(ey, target.getY(), target.getY() + 1.0);
+        double nz = MathHelper.clamp(ez, target.getZ(), target.getZ() + 1.0);
+        double dx = ex - nx;
+        double dy = ey - ny;
+        double dz = ez - nz;
+        return dx * dx + dy * dy + dz * dz;
+    }
+
+    private boolean isAlreadyAtStand(BlockPos stand) {
+        if (Math.abs(mc.player.getY() - stand.getY()) > 0.35) {
+            return false;
+        }
+        double dx = (stand.getX() + 0.5) - mc.player.getX();
+        double dz = (stand.getZ() + 0.5) - mc.player.getZ();
+        return (dx * dx + dz * dz) <= STAND_ARRIVAL_RADIUS * STAND_ARRIVAL_RADIUS;
+    }
+
+    private boolean navigateToBestStand(BlockPos target, BlockPos blockedCell) {
+        for (BlockPos stand : AStarPathfinder.resolveStandPositions(target)) {
+            if (stand.equals(blockedCell) || isAlreadyAtStand(stand)) continue;
+            if (movement.navigateTo(stand) && !movement.getPath().isEmpty()) {
+                return true;
+            }
+            movement.halt();
+        }
+        return false;
+    }
+
+    private void clearDropTarget() {
+        if (dropTarget != null || directDropWalk) {
+            dropTarget = null;
+            directDropWalk = false;
+            lastDropDistanceSq = Double.MAX_VALUE;
+            movement.halt();
+        }
+    }
+
+    private boolean isDropTooHigh(ItemEntity entity) {
+        if (mc.player == null || entity == null) return true;
+        return entity.getY() > mc.player.getY() + 1.85;
+    }
+
+    private boolean canWalkDirectlyTo(Vec3d targetPos) {
+        if (mc.player == null || mc.world == null) return false;
+        double dy = targetPos.y - mc.player.getY();
+        if (dy > 1.15 || dy < -1.5) return false;
+        double dx = targetPos.x - mc.player.getX();
+        double dz = targetPos.z - mc.player.getZ();
+        double horizSq = dx * dx + dz * dz;
+        double maxDistSq = (dy > 0.35 || dy < -0.5) ? 12.25 : 36.0;
+        if (horizSq > maxDistSq) return false;
+        double rayY = Math.max(mc.player.getY(), targetPos.y) + 0.55;
+        Vec3d start = new Vec3d(mc.player.getX(), rayY, mc.player.getZ());
+        Vec3d end = new Vec3d(targetPos.x, rayY, targetPos.z);
+        BlockHitResult hit = mc.world.raycast(new RaycastContext(
+                start, end, RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, mc.player
+        ));
+        return hit.getType() == HitResult.Type.MISS;
+    }
+
+    private ItemEntity findNearestDrop(int rad) {
+        List<ItemEntity> items = mc.world.getEntitiesByClass(
+                ItemEntity.class,
+                mc.player.getBoundingBox().expand(rad),
+                e -> e.isAlive()
+                        && !ignoredDrops.containsKey(e.getId())
+                        && !isDropTooHigh(e)
+                        && canPickupItem(e.getStack())
+                        && isWantedDrop(e.getStack().getItem())
+        );
+        if (items.isEmpty()) return null;
+
+        Comparator<ItemEntity> priority = Comparator
+                .comparingInt((ItemEntity e) -> e.getStack().getItem() == Items.CHORUS_FLOWER ? 0 : 1)
+                .thenComparingDouble(e -> mc.player.squaredDistanceTo(e));
+
+        ItemEntity visible = items.stream()
+                .filter(e -> canWalkDirectlyTo(e.getEntityPos()))
+                .min(priority)
+                .orElse(null);
+        return visible != null ? visible : items.stream().min(priority).orElse(null);
+    }
+
+    private boolean isWantedDrop(Item item) {
+        return item == Items.CHORUS_FLOWER || item == Items.CHORUS_FRUIT;
+    }
+
+    private boolean hasInventorySpace() {
+        for (int i = 0; i < 36; i++) {
+            if (mc.player.getInventory().getStack(i).isEmpty()) return true;
+        }
+        return false;
+    }
+
+    private boolean canPickupItem(ItemStack drop) {
+        if (drop.isEmpty()) return false;
+        for (int i = 0; i < 36; i++) {
+            ItemStack slot = mc.player.getInventory().getStack(i);
+            if (slot.isEmpty()) return true;
+            if (slot.getItem() == drop.getItem() && slot.getCount() < slot.getMaxCount()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hasItemAnywhere(Item item) {
+        return InventoryUtils.findItemInHotbar(item) != -1 || InventoryUtils.findItemInInventory(item) != -1;
+    }
+
+    private boolean hasArrowAnywhere() {
+        return hasItemAnywhere(Items.ARROW)
+                || hasItemAnywhere(Items.SPECTRAL_ARROW)
+                || hasItemAnywhere(Items.TIPPED_ARROW);
+    }
+
+    private boolean switchAxeSafe(BlockPos pos, PveBypass.Profile profile, ServerBypassConfig cfg, int rad) {
+        BlockState state = mc.world.getBlockState(pos);
+        int bestSlot = -1;
+        float bestSpeed = -1.0F;
+        for (int i = 0; i < 36; i++) {
+            ItemStack stack = mc.player.getInventory().getStack(i);
+            if (stack.isEmpty() || !(stack.getItem() instanceof AxeItem)) continue;
+            float speed = stack.getMiningSpeedMultiplier(state);
+            if (speed > bestSpeed) {
+                bestSpeed = speed;
+                bestSlot = i;
+            }
+        }
+
+        if (bestSlot == -1) {
+            if (tryStartToolRestock(AxeItem.class, rad)) {
+                return true;
+            }
+            warnMissing("топора");
+            return false;
+        }
+
+        int prev = mc.player.getInventory().getSelectedSlot();
+        if (bestSlot >= 9) {
+            if (cfg.stopBeforeInvSwap && !isPlayerStopped()) {
+                movement.halt();
+                return true;
+            }
+            int targetHotbar = findHotbarSwapSlot();
+            mc.interactionManager.clickSlot(
+                    mc.player.playerScreenHandler.syncId,
+                    bestSlot,
+                    targetHotbar,
+                    SlotActionType.SWAP,
+                    mc.player
+            );
+            mc.player.getInventory().setSelectedSlot(targetHotbar);
+            actionTimer.reset();
+            nextDelayMs = cfg.nextInteractDelayMs(random, profile);
+            breakCooldownTimer.reset();
+            nextBreakDelayMs = cfg.nextBreakDelayMs(random);
+            return true;
+        }
+        if (bestSlot != prev) {
+            mc.player.getInventory().setSelectedSlot(bestSlot);
+            breakCooldownTimer.reset();
+            nextBreakDelayMs = Math.max(profile.minDelayMs, cfg.minBreakDelayMs);
+            return true;
+        }
+        return false;
+    }
+
+    private boolean selectItemSafe(Item item, PveBypass.Profile profile, ServerBypassConfig cfg) {
+        int slot = InventoryUtils.findItemInHotbar(item);
+        if (slot == -1) {
+            int invSlot = InventoryUtils.findItemInInventory(item);
+            if (invSlot == -1 || mc.interactionManager == null) return false;
+            if (cfg.stopBeforeInvSwap && !isPlayerStopped()) {
+                movement.halt();
+                return false;
+            }
+            int targetHotbar = findHotbarSwapSlot();
+            mc.interactionManager.clickSlot(
+                    mc.player.playerScreenHandler.syncId,
+                    invSlot,
+                    targetHotbar,
+                    SlotActionType.SWAP,
+                    mc.player
+            );
+            mc.player.getInventory().setSelectedSlot(targetHotbar);
+            actionTimer.reset();
+            nextDelayMs = cfg.nextInteractDelayMs(random, profile);
+            return false;
+        }
+        if (mc.player.getInventory().getSelectedSlot() != slot) {
+            mc.player.getInventory().setSelectedSlot(slot);
+            actionTimer.reset();
+            nextDelayMs = Math.max(profile.minDelayMs, cfg.minBreakDelayMs);
+            return false;
+        }
+        return true;
+    }
+
+    private int findHotbarSwapSlot() {
+        for (int i = 8; i >= 0; i--) {
+            ItemStack st = mc.player.getInventory().getStack(i);
+            if (st.isEmpty()) return i;
+        }
+        return 8;
+    }
+
+    private boolean tryStartChestRestock(Item needed, int rad) {
+        if (!takeFromChests.isValue()) return false;
+        return startChestRestock(needed, null, rad);
+    }
+
+    private boolean tryStartToolRestock(Item toolItem, int rad) {
+        return takeTools.isValue()
+                && takeFromChests.isValue()
+                && startChestRestock(toolItem, null, rad);
+    }
+
+    private boolean tryStartToolRestock(Class<? extends Item> toolType, int rad) {
+        return takeTools.isValue()
+                && takeFromChests.isValue()
+                && startChestRestock(null, toolType, rad);
+    }
+
+    private boolean startChestRestock(Item needed, Class<? extends Item> toolType, int rad) {
+        BlockPos chest = findNearestChest(rad);
+        if (chest == null) return false;
+        chestTarget = chest;
+        neededFromChest = needed;
+        neededToolFromChest = toolType;
+        chestStuckTimer.reset();
+        releaseRotation();
+        navigateToBestStand(chest, null);
+        Chat.info("ChorusFarmer: иду к сундуку за ресурсами...");
+        return true;
+    }
+
+    private BlockPos findNearestChest(int rad) {
+        BlockPos origin = mc.player.getBlockPos();
+        BlockPos best = null;
+        double bestDist = Double.MAX_VALUE;
+        for (int dx = -rad; dx <= rad; dx++) {
+            for (int dy = -4; dy <= 4; dy++) {
+                for (int dz = -rad; dz <= rad; dz++) {
+                    BlockPos pos = origin.add(dx, dy, dz);
+                    if (checkedChests.containsKey(pos)) continue;
+                    if (!isChestBlock(mc.world.getBlockState(pos).getBlock())) continue;
+                    double d = origin.getSquaredDistance(pos);
+                    if (d < bestDist) {
+                        bestDist = d;
+                        best = pos;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private boolean isChestBlock(Block b) {
+        return b == Blocks.CHEST || b == Blocks.TRAPPED_CHEST || b == Blocks.BARREL;
+    }
+
+    private boolean isUsefulResource(Item item) {
+        if (neededToolFromChest != null) return neededToolFromChest.isInstance(item);
+        if (neededFromChest == Items.ARROW) {
+            return item == Items.ARROW || item == Items.SPECTRAL_ARROW || item == Items.TIPPED_ARROW;
+        }
+        return neededFromChest != null && item == neededFromChest;
+    }
+
+    private void warnMissing(String what) {
+        if (notifyTimer.finished(8000L)) {
+            notifyTimer.reset();
+            Chat.warn("ChorusFarmer: не хватает " + what + "!");
+        }
+    }
+
+    private Angle activeAngle() {
+        Angle server = AngleConnection.INSTANCE.getServerAngle();
+        if (server != null) {
+            return server;
+        }
+        return silent.isValue() && AngleConnection.INSTANCE.isControlledBy(this)
+                ? AngleConnection.INSTANCE.getRotation()
+                : MathAngle.cameraAngle();
+    }
+
+    private BlockHitResult raycastWithAngle(Angle angle, double reach) {
+        if (mc.player == null || mc.world == null || angle == null) return null;
+        Vec3d eyes = mc.player.getEyePos();
+        Vec3d end = eyes.add(angle.toVector().multiply(reach));
+        return mc.world.raycast(new RaycastContext(
+                eyes, end, RaycastContext.ShapeType.OUTLINE, RaycastContext.FluidHandling.NONE, mc.player
+        ));
+    }
+
+    private BlockHitResult raycastTargetWithAngle(Angle angle, BlockPos target, double reach) {
+        BlockHitResult hit = raycastWithAngle(angle, reach);
+        if (hit != null && hit.getType() == HitResult.Type.BLOCK && hit.getBlockPos().equals(target)) {
+            return hit;
+        }
+        return null;
+    }
+
+    private BlockHitResult visibleHit(BlockPos target, Vec3d spot) {
+        if (target == null || spot == null) return null;
+        return new BlockHitResult(spot, BlockInteractionHelper.resolveFace(target, spot), target, false);
+    }
+
+    private boolean isBlockAimReady(BlockPos target, Vec3d spot, double reach, BlockHitResult serverHit, ServerBypassConfig cfg, boolean requireStrictBreakHit) {
+        Angle server = AngleConnection.INSTANCE.getServerAngle();
+        if (server == null || spot == null) return false;
+
+        if (silent.isValue()) {
+            if (!AngleConnection.INSTANCE.isControlledBy(this)) return false;
+            Angle current = AngleConnection.INSTANCE.getRotation();
+            if (serverHit != null) {
+                if (raycastTargetWithAngle(current, target, reach) != null) {
+                    return true;
+                }
+                return AngleConnection.computeRotationDifference(MathAngle.calculateAngle(spot), current) <= cfg.aimToleranceDeg;
+            }
+            if (requireStrictBreakHit && cfg.strictServerRaycast) {
+                return false;
+            }
+            Angle desired = MathAngle.calculateAngle(spot);
+            return AngleConnection.computeRotationDifference(desired, server) <= cfg.aimToleranceDeg
+                    && AngleConnection.computeRotationDifference(desired, current) <= cfg.aimToleranceDeg;
+        }
+
+        Angle camera = MathAngle.cameraAngle();
+        if (serverHit != null) {
+            if (raycastTargetWithAngle(camera, target, reach) != null) {
+                return true;
+            }
+            return AngleConnection.computeRotationDifference(MathAngle.calculateAngle(spot), camera) <= cfg.aimToleranceDeg;
+        }
+        if (requireStrictBreakHit && cfg.strictServerRaycast) {
+            return false;
+        }
+        Angle desired = MathAngle.calculateAngle(spot);
+        return AngleConnection.computeRotationDifference(desired, server) <= cfg.aimToleranceDeg
+                && AngleConnection.computeRotationDifference(desired, camera) <= cfg.aimToleranceDeg;
+    }
+
+    private boolean isAimAligned(Vec3d spot, ServerBypassConfig cfg) {
+        if (spot == null) return false;
+        Angle server = AngleConnection.INSTANCE.getServerAngle();
+        if (server == null) return false;
+        Angle desired = MathAngle.calculateAngle(spot);
+        if (AngleConnection.computeRotationDifference(desired, server) > cfg.aimToleranceDeg) {
+            return false;
+        }
+        if (silent.isValue()) {
+            return AngleConnection.INSTANCE.isControlledBy(this)
+                    && AngleConnection.computeRotationDifference(desired, AngleConnection.INSTANCE.getRotation()) <= cfg.aimToleranceDeg;
+        }
+        return AngleConnection.computeRotationDifference(desired, MathAngle.cameraAngle()) <= cfg.aimToleranceDeg;
+    }
+
+    private boolean isChorusBlock(Block b) {
+        return b == Blocks.CHORUS_PLANT || b == Blocks.CHORUS_FLOWER;
+    }
+
+    private boolean isChorusPlant(Block b) {
+        return b == Blocks.CHORUS_PLANT;
+    }
+
+    @EventHandler
+    public void onRender(WorldRenderEvent event) {
+        if (!silent.isValue() && mc.player != null && mc.world != null && mc.currentScreen == null && aimPoint != null) {
+            PveBypass.Profile profile = PveBypass.Profile.byName(bypass.getSelected());
+            ServerBypassConfig cfg = currentBypassConfig();
+            long now = System.nanoTime();
+            float dt = lastFrameNs == 0L ? 0.016F
+                    : MathHelper.clamp((now - lastFrameNs) / 1_000_000_000.0F, 0.001F, 0.05F);
+            lastFrameNs = now;
+
+            Angle current = MathAngle.cameraAngle();
+            if (!cameraAimInitialized
+                    || Math.abs(MathHelper.wrapDegrees(current.getYaw() - lastAppliedCameraYaw)) > 2.5F
+                    || Math.abs(current.getPitch() - lastAppliedCameraPitch) > 2.5F) {
+                rawCameraYaw = current.getYaw();
+                rawCameraPitch = current.getPitch();
+                cameraAimInitialized = true;
+            }
+
+            Angle desired = MathAngle.calculateAngle(aimPoint);
+            Angle rawDelta = MathAngle.calculateDelta(new Angle(rawCameraYaw, rawCameraPitch), desired);
+            double distDeg = Math.hypot(rawDelta.getYaw(), rawDelta.getPitch());
+
+            boolean isBowShot = aimMode == AimMode.SHOOT;
+            double t = now * 1.0E-9;
+            double nearScale = isBowShot
+                    ? (distDeg < 6.0 ? MathHelper.clamp(distDeg / 20.0, 0.05, 0.3) : 0.85)
+                    : (distDeg < 6.0 ? MathHelper.clamp(distDeg / 14.0, 0.15, 0.5) : 1.0);
+            double driftYaw = (Math.sin(t * 2.3 + noiseSeedA) * 0.65 + Math.sin(t * 5.7 + noiseSeedB) * 0.35) * cfg.noiseAmp * nearScale;
+            double driftPitch = (Math.cos(t * 1.9 + noiseSeedB) * 0.65 + Math.cos(t * 4.9 + noiseSeedA) * 0.35) * cfg.noiseAmp * 0.7 * nearScale;
+
+            double arcYaw = 0.0;
+            double arcPitch = 0.0;
+            double progress = MathHelper.clamp(1.0 - (distDeg / Math.max(turnTotalDeg, 1.0)), 0.0, 1.0);
+            double sCurve = 0.55 + 1.05 * Math.sin(progress * Math.PI);
+            if (distDeg > 10.0 && turnTotalDeg > 12.0F) {
+                double arcMag = Math.sin(progress * Math.PI) * Math.min(distDeg, 55.0) * cfg.arcStrength * turnArcSign;
+                double len = Math.max(distDeg, 1.0E-4);
+                arcYaw = (-rawDelta.getPitch() / len) * arcMag;
+                arcPitch = (rawDelta.getYaw() / len) * arcMag * 0.65;
+            }
+
+            float targetYaw = desired.getYaw() + (float) (arcYaw + driftYaw);
+            float targetPitch = MathHelper.clamp(desired.getPitch() + (float) (arcPitch + driftPitch), -89.2F, 89.2F);
+            Angle delta = MathAngle.calculateDelta(new Angle(rawCameraYaw, rawCameraPitch), new Angle(targetYaw, targetPitch));
+
+            float rate = (float) (24.0 * Math.max(profile.smoothFactor, 0.28F) * cfg.yawSpeedMul * sCurve);
+            float yawAlpha = 1.0F - (float) Math.exp(-rate * dt * (1.0F + Math.min(Math.abs(delta.getYaw()) / 24.0F, 1.5F)));
+            float pitchAlpha = 1.0F - (float) Math.exp(-rate * dt * (1.0F + Math.min(Math.abs(delta.getPitch()) / 24.0F, 1.5F)));
+            float maxYaw = profile.maxYawStep * cfg.yawSpeedMul * (dt * 20.0F);
+            float maxPitch = profile.maxPitchStep * cfg.yawSpeedMul * (dt * 20.0F);
+
+            float stepYaw = MathHelper.clamp(delta.getYaw() * yawAlpha, -maxYaw, maxYaw);
+            float stepPitch = MathHelper.clamp(delta.getPitch() * pitchAlpha, -maxPitch, maxPitch);
+
+            float minFloor = 14.0F * dt;
+            if (Math.abs(delta.getYaw()) > 0.08F && Math.abs(stepYaw) < Math.min(Math.abs(delta.getYaw()), minFloor)) {
+                stepYaw = Math.copySign(Math.min(Math.abs(delta.getYaw()), Math.min(maxYaw, minFloor)), delta.getYaw());
+            }
+            if (Math.abs(delta.getPitch()) > 0.08F && Math.abs(stepPitch) < Math.min(Math.abs(delta.getPitch()), minFloor)) {
+                stepPitch = Math.copySign(Math.min(Math.abs(delta.getPitch()), Math.min(maxPitch, minFloor)), delta.getPitch());
+            }
+
+            float jitterScale = distDeg > 2.2 ? (float) Math.sqrt(dt * 20.0F) : 0.10F;
+            stepYaw += (float) (random.nextGaussian() * cfg.jitterAmp * 0.40 * jitterScale);
+            stepPitch += (float) (random.nextGaussian() * cfg.jitterAmp * 0.30 * jitterScale);
+
+            rawCameraYaw += stepYaw;
+            rawCameraPitch = MathHelper.clamp(rawCameraPitch + stepPitch, -89.2F, 89.2F);
+
+            float nextYaw = rawCameraYaw;
+            float nextPitch = rawCameraPitch;
+            if (profile.smoothRotate || cfg.strictServerRaycast) {
+                Angle gcd = new Angle(nextYaw, nextPitch).adjustSensitivity();
+                nextYaw = gcd.getYaw();
+                nextPitch = MathHelper.clamp(gcd.getPitch(), -89.2F, 89.2F);
+            }
+            mc.player.setYaw(nextYaw);
+            mc.player.setPitch(nextPitch);
+            lastAppliedCameraYaw = nextYaw;
+            lastAppliedCameraPitch = nextPitch;
+        } else {
+            lastFrameNs = 0L;
+            cameraAimInitialized = false;
+        }
+
+        if (!highlight.isValue()) return;
+        if (chestTarget != null) {
+            Render3D.drawBox(new Box(chestTarget), ColorUtil.getColor(255, 165, 70, 220), 2.0F, true, false, false);
+        } else if (breakTarget != null) {
+            Render3D.drawBox(new Box(breakTarget), ColorUtil.getColor(95, 230, 125, 220), 2.0F, true, false, false);
+        } else if (shootTarget != null) {
+            Render3D.drawBox(new Box(shootTarget), ColorUtil.getColor(225, 95, 255, 235), 2.2F, true, false, false);
+        } else if (dropTarget != null && dropTarget.isAlive()) {
+            Render3D.drawEntityESP(dropTarget, ColorUtil.getColor(255, 215, 64, 230), 2.0F, true, false);
+        } else if (placeSoilTarget != null) {
+            Render3D.drawBox(new Box(placeSoilTarget), ColorUtil.getColor(120, 190, 255, 220), 2.0F, true, false, false);
+        }
+    }
+}
