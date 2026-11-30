@@ -68,11 +68,17 @@ public class AppleFarmer extends ModuleStructure {
     }
 
     private static final long TREE_SCAN_INTERVAL_MS = 100L;
-    private static final int TREE_SCAN_BLOCK_BUDGET = 6000;
-    private static final int TREE_SCAN_RAYCAST_BUDGET = 40;
+    private static final long DROP_SCAN_INTERVAL_MS = 250L;
+    private static final long CHEST_SCAN_INTERVAL_MS = 1000L;
+    private static final long SAPLING_SEARCH_INTERVAL_MS = 500L;
+    private static final int TREE_SCAN_BLOCK_BUDGET = 1536;
+    private static final int TREE_SCAN_RAYCAST_BUDGET = 8;
+    private static final int IMMEDIATE_SCAN_RADIUS = 2;
+    private static final int IMMEDIATE_SCAN_RAYCAST_BUDGET = 6;
     private static final int TREE_SCAN_VERTICAL_RANGE = 24;
-    private static final float AIM_TOLERANCE_DEG = 3.5F;
+    private static final float AIM_TOLERANCE_DEG = 5.0F;
     private static final int ARRIVED_SETTLE_TICKS = 2;
+    private static final int MAX_AIM_LOSS_TICKS = 3;
     private static final double STAND_ARRIVAL_RADIUS = 0.85;
 
     public final SelectSetting bypass = new SelectSetting("Обход", "Античит-профиль сервера")
@@ -117,6 +123,9 @@ public class AppleFarmer extends ModuleStructure {
     private final StopWatch treeScanTimer = new StopWatch();
     private final StopWatch dirtPlacementTimer = new StopWatch();
     private final StopWatch saplingSearchTimer = new StopWatch();
+    private final StopWatch dropSearchTimer = new StopWatch();
+    private final StopWatch dirtDropSearchTimer = new StopWatch();
+    private final StopWatch chestSearchTimer = new StopWatch();
     private final StopWatch dropStuckTimer = new StopWatch();
     private final StopWatch chestStuckTimer = new StopWatch();
     private final StopWatch breakStuckTimer = new StopWatch();
@@ -135,6 +144,7 @@ public class AppleFarmer extends ModuleStructure {
     private BlockPos settledBreakStand;
     private int breakStandIndex;
     private int arrivedWaitTicks;
+    private int aimLossTicks;
     private BlockPos placeTarget;
     private BlockPos dirtPlacementTarget;
     private BlockPos cachedExistingSapling;
@@ -158,9 +168,16 @@ public class AppleFarmer extends ModuleStructure {
     private int cachedSaplingRadius = -1;
     private BlockPos treeScanColumn;
     private boolean treeScanInProgress;
+    private boolean immediateScanPending;
+    private BlockPos immediateScanCenter;
     private TreeScanPhase treeScanPhase = TreeScanPhase.LEAVES;
     private long nextDelayMs = 140L;
     private long lastFrameNs = 0L;
+    private boolean cameraAimInitialized = false;
+    private float rawCameraYaw = 0.0F;
+    private float rawCameraPitch = 0.0F;
+    private float lastAppliedCameraYaw = 0.0F;
+    private float lastAppliedCameraPitch = 0.0F;
     private boolean isBreaking = false;
 
     public AppleFarmer() {
@@ -177,6 +194,7 @@ public class AppleFarmer extends ModuleStructure {
         farmSpot = null;
         breakTarget = null;
         lastBreakingPos = null;
+        aimLossTicks = 0;
         resetBreakNavigation();
         placeTarget = null;
         chestTarget = null;
@@ -185,19 +203,25 @@ public class AppleFarmer extends ModuleStructure {
         clearAimPoint();
         dropTarget = null;
         lastFrameNs = 0L;
+        cameraAimInitialized = false;
         isBreaking = false;
         ignoredUntil.clear();
         ignoredDrops.clear();
         checkedChests.clear();
         lastDropDistanceSq = Double.MAX_VALUE;
         resetTreeScan();
+        immediateScanPending = false;
+        immediateScanCenter = null;
         treeScanPhase = TreeScanPhase.LEAVES;
         treeScanTimer.setMs(TREE_SCAN_INTERVAL_MS);
+        dropSearchTimer.setMs(DROP_SCAN_INTERVAL_MS);
+        dirtDropSearchTimer.setMs(DROP_SCAN_INTERVAL_MS);
+        chestSearchTimer.setMs(CHEST_SCAN_INTERVAL_MS);
         dirtPlacementTarget = null;
         dirtPlacementTimer.setMs(500L);
         cachedExistingSapling = null;
         cachedSaplingRadius = -1;
-        saplingSearchTimer.setMs(250L);
+        saplingSearchTimer.setMs(SAPLING_SEARCH_INTERVAL_MS);
         dropStuckTimer.reset();
         chestStuckTimer.reset();
         breakStuckTimer.reset();
@@ -209,6 +233,7 @@ public class AppleFarmer extends ModuleStructure {
         stopBreaking();
         breakTarget = null;
         lastBreakingPos = null;
+        aimLossTicks = 0;
         resetBreakNavigation();
         placeTarget = null;
         chestTarget = null;
@@ -218,10 +243,13 @@ public class AppleFarmer extends ModuleStructure {
         dropTarget = null;
         lastDropDistanceSq = Double.MAX_VALUE;
         lastFrameNs = 0L;
+        cameraAimInitialized = false;
         ignoredUntil.clear();
         ignoredDrops.clear();
         checkedChests.clear();
         resetTreeScan();
+        immediateScanPending = false;
+        immediateScanCenter = null;
         dirtPlacementTarget = null;
         cachedExistingSapling = null;
         cachedSaplingRadius = -1;
@@ -240,6 +268,7 @@ public class AppleFarmer extends ModuleStructure {
     }
 
     private void stopBreaking() {
+        aimLossTicks = 0;
         if (isBreaking) {
             isBreaking = false;
             lastBreakingPos = null;
@@ -439,9 +468,9 @@ public class AppleFarmer extends ModuleStructure {
                 Vec3d spot = stableInteractionSpot(chestTarget, BlockInteractionHelper.findVisibleSpot(chestTarget));
                 if (spot != null && mc.player.getEyePos().squaredDistanceTo(spot) <= profile.reach * profile.reach) {
                     movement.halt();
-                    if (isAimAligned(spot) && actionTimer.finished(nextDelayMs)) {
-                        BlockHitResult hit = raycastToTarget(chestTarget, profile.reach);
-                        if (hit == null) hit = visibleHit(chestTarget, spot);
+                    BlockHitResult serverHit = raycastTargetWithAngle(AngleConnection.INSTANCE.getServerAngle(), chestTarget, profile.reach);
+                    if (isBlockAimReady(chestTarget, spot, profile.reach, serverHit) && actionTimer.finished(nextDelayMs)) {
+                        BlockHitResult hit = serverHit != null ? serverHit : visibleHit(chestTarget, spot);
                         if (hit != null) {
                             actionTimer.reset();
                             nextDelayMs = profile.nextDelayMs() + 150L;
@@ -493,7 +522,8 @@ public class AppleFarmer extends ModuleStructure {
                 lastDropDistanceSq = Double.MAX_VALUE;
                 movement.halt();
             }
-            if (dropTarget == null) {
+            if (dropTarget == null && dropSearchTimer.finished(DROP_SCAN_INTERVAL_MS)) {
+                dropSearchTimer.reset();
                 dropTarget = findNearestDrop(rad);
                 dropStuckTimer.reset();
                 if (dropTarget != null) {
@@ -538,34 +568,54 @@ public class AppleFarmer extends ModuleStructure {
 
         // 2. Вырубка листвы и ствола
         if (breakTarget != null && !isTreeBlock(mc.world.getBlockState(breakTarget).getBlock())) {
+            immediateScanCenter = breakTarget.toImmutable();
+            immediateScanPending = true;
             stopBreaking();
             breakTarget = null;
             resetBreakNavigation();
             movement.halt();
+            resetTreeScan();
             treeScanTimer.setMs(TREE_SCAN_INTERVAL_MS);
         }
-        if (breakTarget == null && (treeScanInProgress || treeScanTimer.finished(TREE_SCAN_INTERVAL_MS))) {
-            if (!treeScanInProgress) {
-                treeScanTimer.reset();
-            }
-            breakTarget = findNextTreeBlock(rad);
-            if (!treeScanInProgress && breakTarget == null) {
-                if (treeScanPhase == TreeScanPhase.LEAVES && chopLogs.isValue()) {
-                    treeScanPhase = TreeScanPhase.LOGS;
-                    resetTreeScan();
-                    treeScanCenter = null;
-                    treeScanInProgress = true;
-                    treeScanTimer.reset();
-                } else {
-                    treeScanPhase = TreeScanPhase.LEAVES;
-                    treeScanTimer.reset();
-                    farmSpot = null;
+        if (breakTarget == null) {
+            BlockPos immediate = null;
+            if (immediateScanPending) {
+                BlockPos scanCenter = immediateScanCenter;
+                immediateScanPending = false;
+                immediateScanCenter = null;
+                if (scanCenter != null) {
+                    immediate = findImmediateReachableTreeBlock(scanCenter, profile.reach);
                 }
             }
-            if (breakTarget != null) {
+            if (immediate != null) {
+                breakTarget = immediate;
+                resetTreeScan();
                 resetBreakNavigation();
                 breakStuckTimer.reset();
                 movement.halt();
+            } else if (treeScanInProgress || treeScanTimer.finished(TREE_SCAN_INTERVAL_MS)) {
+                if (!treeScanInProgress) {
+                    treeScanTimer.reset();
+                }
+                breakTarget = findNextTreeBlock(rad);
+                if (!treeScanInProgress && breakTarget == null) {
+                    if (treeScanPhase == TreeScanPhase.LEAVES && chopLogs.isValue()) {
+                        treeScanPhase = TreeScanPhase.LOGS;
+                        resetTreeScan();
+                        treeScanCenter = null;
+                        treeScanInProgress = true;
+                        treeScanTimer.reset();
+                    } else {
+                        treeScanPhase = TreeScanPhase.LEAVES;
+                        treeScanTimer.reset();
+                        farmSpot = null;
+                    }
+                }
+                if (breakTarget != null) {
+                    resetBreakNavigation();
+                    breakStuckTimer.reset();
+                    movement.halt();
+                }
             }
         }
         if (treeScanInProgress && breakTarget == null && findExistingSapling(rad) == null) {
@@ -576,7 +626,7 @@ public class AppleFarmer extends ModuleStructure {
         if (breakTarget != null) {
             placeTarget = null;
             if (breakStuckTimer.finished(3000L)) {
-                ignoredUntil.put(breakTarget, now + 5_000L);
+                ignoredUntil.put(breakTarget, now + 6_000L);
                 stopBreaking();
                 breakTarget = null;
                 resetBreakNavigation();
@@ -604,28 +654,18 @@ public class AppleFarmer extends ModuleStructure {
                     return;
                 }
 
-                BlockHitResult lookHit = raycastToTarget(breakTarget, profile.reach);
-                if (lookHit == null) {
-                    BlockHitResult anyHit = raycastActive(profile.reach);
-                    if (anyHit != null && anyHit.getType() == HitResult.Type.BLOCK) {
-                        BlockPos hitPos = anyHit.getBlockPos();
-                        if (!ignoredUntil.containsKey(hitPos)
-                                && isCurrentScanTarget(mc.world.getBlockState(hitPos).getBlock())) {
-                            Vec3d hitSpot = BlockInteractionHelper.findVisibleSpot(hitPos);
-                            if (hitSpot != null) {
-                                breakTarget = hitPos;
-                                resetBreakNavigation();
-                                breakStuckTimer.reset();
-                                visibleSpot = hitSpot;
-                                lookHit = anyHit;
-                            }
-                        }
+                BlockHitResult serverHit = raycastTargetWithAngle(AngleConnection.INSTANCE.getServerAngle(), breakTarget, profile.reach);
+                if (!isBlockAimReady(breakTarget, visibleSpot, profile.reach, serverHit)) {
+                    aimLossTicks++;
+                    if (aimLossTicks > MAX_AIM_LOSS_TICKS) {
+                        stopBreaking();
                     }
+                    return;
                 }
+                aimLossTicks = 0;
+
+                BlockHitResult lookHit = serverHit != null ? serverHit : visibleHit(breakTarget, visibleSpot);
                 if (lookHit == null) {
-                    lookHit = visibleHit(breakTarget, visibleSpot);
-                }
-                if (lookHit == null || !isAimAligned(visibleSpot)) {
                     stopBreaking();
                     return;
                 }
@@ -674,8 +714,9 @@ public class AppleFarmer extends ModuleStructure {
                 return;
             }
             movement.halt();
-            if (!isAimAligned(spot)) return;
-            BlockHitResult hit = visibleHit(existingSapling, spot);
+            BlockHitResult serverHit = raycastTargetWithAngle(AngleConnection.INSTANCE.getServerAngle(), existingSapling, profile.reach);
+            if (!isBlockAimReady(existingSapling, spot, profile.reach, serverHit)) return;
+            BlockHitResult hit = serverHit != null ? serverHit : visibleHit(existingSapling, spot);
             if (hit == null) return;
             if (actionTimer.finished(nextDelayMs) && selectItemSafe(Items.BONE_MEAL, profile)) {
                 actionTimer.reset();
@@ -718,7 +759,11 @@ public class AppleFarmer extends ModuleStructure {
                 return;
             }
             if (!hasItemAnywhere(Items.DIRT)) {
-                ItemEntity dirtDrop = pickupDrops.isValue() ? findNearestDrop(rad, Items.DIRT) : null;
+                ItemEntity dirtDrop = null;
+                if (pickupDrops.isValue() && dirtDropSearchTimer.finished(DROP_SCAN_INTERVAL_MS)) {
+                    dirtDropSearchTimer.reset();
+                    dirtDrop = findNearestDrop(rad, Items.DIRT);
+                }
                 if (dirtDrop != null) {
                     dropTarget = dirtDrop;
                     lastDropDistanceSq = mc.player.squaredDistanceTo(dirtDrop);
@@ -802,6 +847,65 @@ public class AppleFarmer extends ModuleStructure {
         }
     }
 
+    private BlockPos findImmediateReachableTreeBlock(BlockPos center, double reach) {
+        Vec3d eyes = mc.player.getEyePos();
+        double reachSq = reach * reach;
+        double candidateMaxSq = (reach + 1.0) * (reach + 1.0);
+
+        BlockHitResult currentHit = raycastActive(reach);
+        if (currentHit != null && currentHit.getType() == HitResult.Type.BLOCK) {
+            BlockPos hitPos = currentHit.getBlockPos();
+            if (!ignoredUntil.containsKey(hitPos)
+                    && isCurrentScanTarget(mc.world.getBlockState(hitPos).getBlock())) {
+                Vec3d spot = BlockInteractionHelper.findVisibleSpot(hitPos);
+                if (spot != null && eyes.squaredDistanceTo(spot) <= reachSq) {
+                    return hitPos.toImmutable();
+                }
+            }
+        }
+
+        int minX = center.getX() - IMMEDIATE_SCAN_RADIUS;
+        int maxX = center.getX() + IMMEDIATE_SCAN_RADIUS;
+        int minY = center.getY() - IMMEDIATE_SCAN_RADIUS;
+        int maxY = center.getY() + IMMEDIATE_SCAN_RADIUS;
+        int minZ = center.getZ() - IMMEDIATE_SCAN_RADIUS;
+        int maxZ = center.getZ() + IMMEDIATE_SCAN_RADIUS;
+
+        List<BlockPos> candidates = new ArrayList<>();
+        BlockPos.Mutable mutable = new BlockPos.Mutable();
+        for (int x = minX; x <= maxX; x++) {
+            for (int y = minY; y <= maxY; y++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    mutable.set(x, y, z);
+                    if (ignoredUntil.containsKey(mutable)) continue;
+                    Block block = mc.world.getBlockState(mutable).getBlock();
+                    if (!isCurrentScanTarget(block)) continue;
+                    if (eyes.squaredDistanceTo(x + 0.5, y + 0.5, z + 0.5) <= candidateMaxSq) {
+                        candidates.add(mutable.toImmutable());
+                    }
+                }
+            }
+        }
+        if (candidates.isEmpty()) return null;
+
+        Angle reference = activeAngle();
+        candidates.sort(Comparator.comparingDouble(pos -> {
+            Vec3d blockCenter = Vec3d.ofCenter(pos);
+            double angleDiff = AngleConnection.computeRotationDifference(reference, MathAngle.calculateAngle(blockCenter));
+            return angleDiff + Math.sqrt(eyes.squaredDistanceTo(blockCenter)) * 3.0;
+        }));
+
+        int checked = 0;
+        for (BlockPos pos : candidates) {
+            if (++checked > IMMEDIATE_SCAN_RAYCAST_BUDGET) break;
+            Vec3d spot = BlockInteractionHelper.findVisibleSpot(pos);
+            if (spot != null && eyes.squaredDistanceTo(spot) <= reachSq) {
+                return pos;
+            }
+        }
+        return null;
+    }
+
     private void handleBreakNavigation(PveBypass.Profile profile, long now) {
         if (!breakTarget.equals(breakStandOwner)) {
             populateBreakStandCandidates(breakTarget, profile.reach);
@@ -819,10 +923,11 @@ public class AppleFarmer extends ModuleStructure {
 
         if (activeBreakStand == null) {
             if (!advanceToNextBreakStand()) {
-                ignoredUntil.put(breakTarget, now + 6_000L);
+                ignoredUntil.put(breakTarget, now + 12_000L);
                 breakTarget = null;
                 resetBreakNavigation();
                 movement.halt();
+                resetTreeScan();
                 treeScanTimer.setMs(TREE_SCAN_INTERVAL_MS);
                 return;
             }
@@ -831,9 +936,10 @@ public class AppleFarmer extends ModuleStructure {
                 movement.halt();
                 activeBreakStand = null;
                 if (!advanceToNextBreakStand()) {
-                    ignoredUntil.put(breakTarget, now + 6_000L);
+                    ignoredUntil.put(breakTarget, now + 12_000L);
                     breakTarget = null;
                     resetBreakNavigation();
+                    resetTreeScan();
                     treeScanTimer.setMs(TREE_SCAN_INTERVAL_MS);
                 }
                 return;
@@ -858,9 +964,10 @@ public class AppleFarmer extends ModuleStructure {
             arrivedWaitTicks = 0;
             breakStuckTimer.reset();
             if (!advanceToNextBreakStand()) {
-                ignoredUntil.put(breakTarget, now + 6_000L);
+                ignoredUntil.put(breakTarget, now + 12_000L);
                 breakTarget = null;
                 resetBreakNavigation();
+                resetTreeScan();
                 treeScanTimer.setMs(TREE_SCAN_INTERVAL_MS);
             }
         }
@@ -938,6 +1045,8 @@ public class AppleFarmer extends ModuleStructure {
     }
 
     private boolean startChestRestock(Item needed, Class<? extends Item> toolType, int rad) {
+        if (!chestSearchTimer.finished(CHEST_SCAN_INTERVAL_MS)) return false;
+        chestSearchTimer.reset();
         BlockPos chest = findNearestChest(rad);
         if (chest == null) return false;
         chestTarget = chest;
@@ -954,16 +1063,17 @@ public class AppleFarmer extends ModuleStructure {
         BlockPos origin = mc.player.getBlockPos();
         BlockPos best = null;
         double bestDist = Double.MAX_VALUE;
+        BlockPos.Mutable pos = new BlockPos.Mutable();
         for (int dx = -rad; dx <= rad; dx++) {
             for (int dy = -4; dy <= 4; dy++) {
                 for (int dz = -rad; dz <= rad; dz++) {
-                    BlockPos pos = origin.add(dx, dy, dz);
+                    pos.set(origin.getX() + dx, origin.getY() + dy, origin.getZ() + dz);
                     if (checkedChests.containsKey(pos)) continue;
                     if (!isChestBlock(mc.world.getBlockState(pos).getBlock())) continue;
                     double d = origin.getSquaredDistance(pos);
                     if (d < bestDist) {
                         bestDist = d;
-                        best = pos;
+                        best = pos.toImmutable();
                     }
                 }
             }
@@ -990,27 +1100,43 @@ public class AppleFarmer extends ModuleStructure {
                 : MathAngle.cameraAngle();
     }
 
-    private BlockHitResult raycastActive(double reach) {
-        if (mc.player == null || mc.world == null) return null;
-        Angle active = activeAngle();
+    private BlockHitResult raycastWithAngle(Angle angle, double reach) {
+        if (mc.player == null || mc.world == null || angle == null) return null;
         Vec3d eyes = mc.player.getEyePos();
-        Vec3d end = eyes.add(active.toVector().multiply(reach));
+        Vec3d end = eyes.add(angle.toVector().multiply(reach));
         return mc.world.raycast(new RaycastContext(
                 eyes, end, RaycastContext.ShapeType.OUTLINE, RaycastContext.FluidHandling.NONE, mc.player
         ));
     }
 
-    private BlockHitResult raycastToTarget(BlockPos target, double reach) {
-        BlockHitResult hit = raycastActive(reach);
+    private BlockHitResult raycastTargetWithAngle(Angle angle, BlockPos target, double reach) {
+        BlockHitResult hit = raycastWithAngle(angle, reach);
         if (hit != null && hit.getType() == HitResult.Type.BLOCK && hit.getBlockPos().equals(target)) {
             return hit;
         }
         return null;
     }
 
+    private BlockHitResult raycastActive(double reach) {
+        return raycastWithAngle(activeAngle(), reach);
+    }
+
     private BlockHitResult visibleHit(BlockPos target, Vec3d spot) {
         if (target == null || spot == null) return null;
         return new BlockHitResult(spot, BlockInteractionHelper.resolveFace(target, spot), target, false);
+    }
+
+    private boolean isBlockAimReady(BlockPos target, Vec3d spot, double reach, BlockHitResult serverHit) {
+        Angle server = AngleConnection.INSTANCE.getServerAngle();
+        if (server == null || spot == null || serverHit == null) return false;
+
+        if (silent.isValue()) {
+            if (!AngleConnection.INSTANCE.isControlledBy(this)) return false;
+            Angle current = AngleConnection.INSTANCE.getRotation();
+            return raycastTargetWithAngle(current, target, reach) != null;
+        }
+
+        return raycastTargetWithAngle(MathAngle.cameraAngle(), target, reach) != null;
     }
 
     private boolean isAimAligned(Vec3d spot) {
@@ -1229,6 +1355,7 @@ public class AppleFarmer extends ModuleStructure {
         int width = treeScanRadius * 2 + 1;
         int totalBlocks = width * width * TREE_SCAN_VERTICAL_RANGE;
         int checked = 0;
+        BlockPos.Mutable scanPos = new BlockPos.Mutable();
         while (treeScanCursor < totalBlocks && checked++ < TREE_SCAN_BLOCK_BUDGET) {
             int index = treeScanCursor++;
             int horizontalIndex = index / TREE_SCAN_VERTICAL_RANGE;
@@ -1237,19 +1364,19 @@ public class AppleFarmer extends ModuleStructure {
                 treeScanColumn = treeScanPosition(horizontalIndex);
                 treeScanColumnIndex = horizontalIndex;
             }
-            BlockPos pos = treeScanColumn.add(0, verticalOffset, 0);
-            if (ignoredUntil.containsKey(pos)) continue;
+            scanPos.set(treeScanColumn.getX(), treeScanColumn.getY() + verticalOffset, treeScanColumn.getZ());
+            if (ignoredUntil.containsKey(scanPos)) continue;
 
-            Block block = mc.world.getBlockState(pos).getBlock();
+            Block block = mc.world.getBlockState(scanPos).getBlock();
             if (!isCurrentScanTarget(block)) continue;
 
-            double distance = mc.player.getEyePos().squaredDistanceTo(Vec3d.ofCenter(pos));
+            double distance = mc.player.getEyePos().squaredDistanceTo(Vec3d.ofCenter(scanPos));
             if (distance < bestAnyTreeDistance) {
                 bestAnyTreeDistance = distance;
-                bestAnyTreeBlock = pos;
+                bestAnyTreeBlock = scanPos.toImmutable();
             }
             if (distance <= BlockInteractionHelper.MAX_REACH * BlockInteractionHelper.MAX_REACH) {
-                treeScanVisibleCandidates.add(pos);
+                treeScanVisibleCandidates.add(scanPos.toImmutable());
             }
         }
 
@@ -1268,6 +1395,7 @@ public class AppleFarmer extends ModuleStructure {
             if (currentHit != null
                     && currentHit.getType() == HitResult.Type.BLOCK
                     && currentHit.getBlockPos().equals(pos)) {
+                resetTreeScan();
                 return pos;
             }
             Angle desired = MathAngle.calculateAngle(spot);
@@ -1279,7 +1407,10 @@ public class AppleFarmer extends ModuleStructure {
                 bestVisible = pos;
             }
         }
-        if (bestVisible != null) return bestVisible;
+        if (bestVisible != null) {
+            resetTreeScan();
+            return bestVisible;
+        }
 
         if (treeScanCursor < totalBlocks || treeScanCandidateCursor < treeScanVisibleCandidates.size()) {
             return null;
@@ -1332,7 +1463,7 @@ public class AppleFarmer extends ModuleStructure {
         if (farmSpot != null && isSapling(mc.world.getBlockState(farmSpot).getBlock())) {
             return farmSpot;
         }
-        if (cachedSaplingRadius == rad && !saplingSearchTimer.finished(250L)) {
+        if (cachedSaplingRadius == rad && !saplingSearchTimer.finished(SAPLING_SEARCH_INTERVAL_MS)) {
             return cachedExistingSapling != null
                     && isSapling(mc.world.getBlockState(cachedExistingSapling).getBlock())
                     ? cachedExistingSapling
@@ -1343,10 +1474,11 @@ public class AppleFarmer extends ModuleStructure {
         BlockPos origin = mc.player.getBlockPos();
         BlockPos best = null;
         double bestDistance = Double.MAX_VALUE;
+        BlockPos.Mutable pos = new BlockPos.Mutable();
         for (int dx = -rad; dx <= rad; dx++) {
             for (int dy = -3; dy <= 3; dy++) {
                 for (int dz = -rad; dz <= rad; dz++) {
-                    BlockPos pos = origin.add(dx, dy, dz);
+                    pos.set(origin.getX() + dx, origin.getY() + dy, origin.getZ() + dz);
                     if (!isSapling(mc.world.getBlockState(pos).getBlock())) continue;
                     double distance = origin.getSquaredDistance(pos);
                     if (distance < bestDistance) {
@@ -1462,24 +1594,42 @@ public class AppleFarmer extends ModuleStructure {
                     : MathHelper.clamp((now - lastFrameNs) / 1_000_000_000.0F, 0.001F, 0.05F);
             lastFrameNs = now;
 
-            Angle desired = MathAngle.calculateAngle(aimPoint);
             Angle current = MathAngle.cameraAngle();
-            Angle delta = MathAngle.calculateDelta(current, desired);
+            if (!cameraAimInitialized
+                    || Math.abs(MathHelper.wrapDegrees(current.getYaw() - lastAppliedCameraYaw)) > 2.0F
+                    || Math.abs(current.getPitch() - lastAppliedCameraPitch) > 2.0F) {
+                rawCameraYaw = current.getYaw();
+                rawCameraPitch = current.getPitch();
+                cameraAimInitialized = true;
+            }
 
-            float rate = 18.0F * profile.smoothFactor;
+            Angle desired = MathAngle.calculateAngle(aimPoint);
+            Angle delta = MathAngle.calculateDelta(new Angle(rawCameraYaw, rawCameraPitch), desired);
+
+            float rate = 22.0F * Math.max(profile.smoothFactor, 0.25F);
             float yawAlpha = 1.0F - (float) Math.exp(
-                    -rate * dt * (1.0F + Math.min(Math.abs(delta.getYaw()) / 30.0F, 1.0F)));
+                    -rate * dt * (1.0F + Math.min(Math.abs(delta.getYaw()) / 25.0F, 1.5F)));
             float pitchAlpha = 1.0F - (float) Math.exp(
-                    -rate * dt * (1.0F + Math.min(Math.abs(delta.getPitch()) / 30.0F, 1.0F)));
+                    -rate * dt * (1.0F + Math.min(Math.abs(delta.getPitch()) / 25.0F, 1.5F)));
             float maxYaw = profile.maxYawStep * (dt * 20.0F);
             float maxPitch = profile.maxPitchStep * (dt * 20.0F);
 
-            float nextYaw = current.getYaw()
-                    + MathHelper.clamp(delta.getYaw() * yawAlpha, -maxYaw, maxYaw);
-            float nextPitch = MathHelper.clamp(
-                    current.getPitch() + MathHelper.clamp(delta.getPitch() * pitchAlpha, -maxPitch, maxPitch),
-                    -89.5F, 89.5F
-            );
+            float stepYaw = MathHelper.clamp(delta.getYaw() * yawAlpha, -maxYaw, maxYaw);
+            float stepPitch = MathHelper.clamp(delta.getPitch() * pitchAlpha, -maxPitch, maxPitch);
+
+            float minFloor = 12.0F * dt;
+            if (Math.abs(delta.getYaw()) > 0.05F && Math.abs(stepYaw) < Math.min(Math.abs(delta.getYaw()), minFloor)) {
+                stepYaw = Math.copySign(Math.min(Math.abs(delta.getYaw()), Math.min(maxYaw, minFloor)), delta.getYaw());
+            }
+            if (Math.abs(delta.getPitch()) > 0.05F && Math.abs(stepPitch) < Math.min(Math.abs(delta.getPitch()), minFloor)) {
+                stepPitch = Math.copySign(Math.min(Math.abs(delta.getPitch()), Math.min(maxPitch, minFloor)), delta.getPitch());
+            }
+
+            rawCameraYaw += stepYaw;
+            rawCameraPitch = MathHelper.clamp(rawCameraPitch + stepPitch, -89.5F, 89.5F);
+
+            float nextYaw = rawCameraYaw;
+            float nextPitch = rawCameraPitch;
             if (profile.smoothRotate) {
                 Angle gcd = new Angle(nextYaw, nextPitch).adjustSensitivity();
                 nextYaw = gcd.getYaw();
@@ -1487,8 +1637,11 @@ public class AppleFarmer extends ModuleStructure {
             }
             mc.player.setYaw(nextYaw);
             mc.player.setPitch(nextPitch);
+            lastAppliedCameraYaw = nextYaw;
+            lastAppliedCameraPitch = nextPitch;
         } else {
             lastFrameNs = 0L;
+            cameraAimInitialized = false;
         }
 
         if (!highlight.isValue()) return;
