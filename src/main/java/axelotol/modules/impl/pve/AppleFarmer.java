@@ -85,7 +85,7 @@ public class AppleFarmer extends ModuleStructure {
     private static final float AIM_TOLERANCE_DEG = 5.0F;
     private static final int MAX_AIM_LOSS_TICKS = 3;
     private static final double STAND_ARRIVAL_RADIUS = 0.85;
-    private static final double PRE_AIM_EXTRA_RANGE = 1.8;
+    private static final double PRE_AIM_EXTRA_RANGE = 1.2;
 
     public final SelectSetting bypass = new SelectSetting("Обход", "Античит-профиль сервера")
             .value(PveBypass.Profile.labels())
@@ -299,7 +299,7 @@ public class AppleFarmer extends ModuleStructure {
 
         if (dropTarget != null && dropTarget.isAlive()) {
             if (movement.isActive() && !movement.getPath().isEmpty()) {
-                event.setInput(applyMovementInput(event.getInput()));
+                event.setInput(movement.applyInput(event.getInput()));
             } else if (canWalkDirectlyTo(dropTarget.getEntityPos())) {
                 event.setInput(walkDirectlyTo(dropTarget.getEntityPos(), event.getInput()));
             }
@@ -309,7 +309,7 @@ public class AppleFarmer extends ModuleStructure {
         BlockPos target = chestTarget != null ? chestTarget : (breakTarget != null ? breakTarget : placeTarget);
         if (target != null) {
             if (movement.isActive() && !movement.getPath().isEmpty()) {
-                event.setInput(applyMovementInput(event.getInput()));
+                event.setInput(movement.applyInput(event.getInput()));
                 return;
             }
             Vec3d spot = findBlockVisibleSpot(target, mc.player.getEyePos(), profile.reach);
@@ -327,40 +327,14 @@ public class AppleFarmer extends ModuleStructure {
         }
     }
 
-    private PlayerInput applyMovementInput(PlayerInput original) {
-        PlayerInput raw = movement.applyInput(original);
-        if (mc.player == null) return raw;
-        float cameraYaw = mc.player.getYaw();
-        float moveYaw = AngleConnection.INSTANCE.correctedMoveYaw();
-        if (Math.abs(MathHelper.wrapDegrees(moveYaw - cameraYaw)) < 1.0F) {
-            return raw;
-        }
-
-        float forward = (raw.forward() ? 1.0F : 0.0F) - (raw.backward() ? 1.0F : 0.0F);
-        float sideways = (raw.left() ? 1.0F : 0.0F) - (raw.right() ? 1.0F : 0.0F);
-        if (forward == 0.0F && sideways == 0.0F) {
-            return raw;
-        }
-
-        float sin = MathHelper.sin(cameraYaw * 0.017453292F);
-        float cos = MathHelper.cos(cameraYaw * 0.017453292F);
-        double worldX = sideways * cos - forward * sin;
-        double worldZ = forward * cos + sideways * sin;
-        double degrees = MathHelper.wrapDegrees(
-                MoveUtil.getDegreesRelativeToView(new Vec3d(worldX, 0.0, worldZ), moveYaw));
-        boolean sprint = raw.sprint() && Math.abs(degrees) < 45.0;
-        PlayerInput base = new PlayerInput(false, false, false, false, raw.jump(), raw.sneak(), sprint);
-        return MoveUtil.getDirectionalInputForDegrees(base, degrees, 18.0F);
-    }
-
     private PlayerInput walkDirectlyTo(Vec3d targetPos, PlayerInput original) {
         Vec3d relative = targetPos.subtract(mc.player.getEntityPos());
         double horizSq = relative.x * relative.x + relative.z * relative.z;
         if (horizSq < 0.04) {
             return original;
         }
-        float moveYaw = AngleConnection.INSTANCE.correctedMoveYaw();
-        double degrees = MathHelper.wrapDegrees(MoveUtil.getDegreesRelativeToView(relative, moveYaw));
+        double degrees = MathHelper.wrapDegrees(
+                MoveUtil.getDegreesRelativeToView(relative, mc.player.getYaw()));
         boolean sprint = mc.player.isOnGround() && Math.abs(degrees) < 45.0 && horizSq > 2.25;
         PlayerInput base = new PlayerInput(false, false, false, false, original.jump(), false, sprint);
         return MoveUtil.getDirectionalInputForDegrees(base, degrees, 18.0F);
@@ -408,10 +382,14 @@ public class AppleFarmer extends ModuleStructure {
 
     private void updateBlockAim(BlockPos target, Vec3d visibleSpot, AimMode mode, PveBypass.Profile profile) {
         double preAimRange = profile.reach + PRE_AIM_EXTRA_RANGE;
-        boolean farAndWalking = movement.isActive()
+        boolean walkingOutOfReach = movement.isActive()
                 && !movement.getPath().isEmpty()
-                && visibleSpot == null
-                && mc.player.getEyePos().squaredDistanceTo(Vec3d.ofCenter(target)) > preAimRange * preAimRange;
+                && visibleSpot == null;
+        boolean strictMoveLock = AngleConnection.INSTANCE.isLastMoveCorrection()
+                && !AngleConnection.INSTANCE.isLastFreeCorrection();
+        boolean farAndWalking = walkingOutOfReach
+                && (strictMoveLock
+                || mc.player.getEyePos().squaredDistanceTo(Vec3d.ofCenter(target)) > preAimRange * preAimRange);
 
         if (farAndWalking) {
             if (silent.isValue()) {
