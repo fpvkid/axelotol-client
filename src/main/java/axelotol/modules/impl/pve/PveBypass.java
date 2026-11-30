@@ -112,6 +112,15 @@ public final class PveBypass {
         AngleConnection.INSTANCE.rotateTo(angle, 2, profile.angleConfig, TaskPriority.HIGH_IMPORTANCE_1, owner);
     }
 
+    public static void silentRotateTo(Vec3d target) {
+        if (target == null) return;
+        Angle angle = MathAngle.calculateAngle(target).adjustSensitivity();
+        AngleConnection connection = AngleConnection.INSTANCE;
+        connection.clear();
+        connection.setRotation(null);
+        connection.setSilentServerAim(angle);
+    }
+
     public static void selectBestTool(BlockState state) {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || state == null) return;
