@@ -171,19 +171,11 @@ public abstract class ClientPlayerEntityMixin extends AbstractClientPlayerEntity
         if (mc.player == null) return;
         Angle current = angle.getCurrentAngle();
         if (current == null) {
-            if (angle.isSilentServerAim()) {
-                Angle outgoing = angle.getOutgoingAngle();
-                tickSendYaw = outgoing.getYaw();
-                tickSendPitch = net.minecraft.util.math.MathHelper.clamp(outgoing.getPitch(), -90.0f, 90.0f);
-                tickSendResolved = true;
-                angle.setOutgoing(tickSendYaw, tickSendPitch);
-            } else {
-                tickSendYaw = mc.player.getYaw();
-                tickSendPitch = net.minecraft.util.math.MathHelper.clamp(mc.player.getPitch(), -90.0f, 90.0f);
-                tickSendResolved = true;
-                angle.syncIdleOutgoing(tickSendYaw, tickSendPitch);
-                tickSendYaw = angle.getOutgoingAngle().getYaw();
-            }
+            tickSendYaw = mc.player.getYaw();
+            tickSendPitch = net.minecraft.util.math.MathHelper.clamp(mc.player.getPitch(), -90.0f, 90.0f);
+            tickSendResolved = true;
+            angle.syncIdleOutgoing(tickSendYaw, tickSendPitch);
+            tickSendYaw = angle.getOutgoingAngle().getYaw();
         } else {
             applyCurrentState(angle, current);
         }

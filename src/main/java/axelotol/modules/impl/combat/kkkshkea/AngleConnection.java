@@ -45,7 +45,6 @@ public class AngleConnection implements IMinecraft {
     boolean lastSentValid;
     float lastContinuousYaw = Float.NaN;
     boolean lastContinuousYawValid;
-    boolean silentServerAim;
     int lastTickAge = Integer.MIN_VALUE;
     boolean requireUpdate;
     boolean useOverride;
@@ -65,25 +64,6 @@ public class AngleConnection implements IMinecraft {
 
     public void syncIdleOutgoing(float yaw, float pitch) {
         setOutgoing(lastContinuousYawValid ? Yaw.unwrap(lastContinuousYaw, yaw) : yaw, pitch);
-    }
-
-    public void setSilentServerAim(Angle angle) {
-        if (angle == null) {
-            silentServerAim = false;
-            return;
-        }
-        silentServerAim = true;
-        Angle applied = angle.adjustSensitivity();
-        setOutgoing(applied.getYaw(), applied.getPitch());
-        serverAngle = applied;
-    }
-
-    public void clearSilentServerAim() {
-        silentServerAim = false;
-    }
-
-    public boolean isSilentServerAim() {
-        return silentServerAim;
     }
 
     public Angle getOutgoingAngle() {
@@ -299,7 +279,6 @@ public class AngleConnection implements IMinecraft {
 
     public void reset() {
         clear();
-        silentServerAim = false;
         currentAngle = null;
         previousAngle = null;
         fakeAngle = null;

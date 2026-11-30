@@ -732,7 +732,7 @@ public class ChorusFarmer extends ModuleStructure {
         if (silent.isValue()) {
             if (aimPoint != null) {
                 Vec3d curvedPoint = computeNonLinearSilentPoint(aimPoint, cfg, reach, isBowShot);
-                PveBypass.silentRotateTo(curvedPoint);
+                PveBypass.rotateTo(curvedPoint, profile, this);
             }
         } else {
             releaseRotation();
@@ -788,7 +788,6 @@ public class ChorusFarmer extends ModuleStructure {
         if (AngleConnection.INSTANCE.isControlledBy(this)) {
             AngleConnection.INSTANCE.release(this);
         }
-        AngleConnection.INSTANCE.clearSilentServerAim();
     }
 
     private Vec3d stableInteractionSpot(BlockPos target, Vec3d currentSpot, double reach) {
@@ -1795,7 +1794,8 @@ public class ChorusFarmer extends ModuleStructure {
             return false;
         }
         if (silent.isValue()) {
-            return AngleConnection.computeRotationDifference(solution.angle, server) <= cfg.bowAimToleranceDeg;
+            return AngleConnection.INSTANCE.isControlledBy(this)
+                    && AngleConnection.computeRotationDifference(solution.angle, AngleConnection.INSTANCE.getRotation()) <= cfg.bowAimToleranceDeg;
         }
         return AngleConnection.computeRotationDifference(solution.angle, MathAngle.cameraAngle()) <= cfg.bowAimToleranceDeg;
     }
@@ -2414,7 +2414,9 @@ public class ChorusFarmer extends ModuleStructure {
         if (server != null) {
             return server;
         }
-        return MathAngle.cameraAngle();
+        return silent.isValue() && AngleConnection.INSTANCE.isControlledBy(this)
+                ? AngleConnection.INSTANCE.getRotation()
+                : MathAngle.cameraAngle();
     }
 
     private BlockHitResult raycastWithAngle(Angle angle, double reach) {
@@ -2444,7 +2446,8 @@ public class ChorusFarmer extends ModuleStructure {
         if (server == null || spot == null) return false;
 
         if (silent.isValue()) {
-            Angle current = server;
+            if (!AngleConnection.INSTANCE.isControlledBy(this)) return false;
+            Angle current = AngleConnection.INSTANCE.getRotation();
             if (serverHit != null) {
                 if (raycastTargetWithAngle(current, target, reach) != null) {
                     return true;
@@ -2483,7 +2486,8 @@ public class ChorusFarmer extends ModuleStructure {
             return false;
         }
         if (silent.isValue()) {
-            return AngleConnection.computeRotationDifference(desired, server) <= cfg.aimToleranceDeg;
+            return AngleConnection.INSTANCE.isControlledBy(this)
+                    && AngleConnection.computeRotationDifference(desired, AngleConnection.INSTANCE.getRotation()) <= cfg.aimToleranceDeg;
         }
         return AngleConnection.computeRotationDifference(desired, MathAngle.cameraAngle()) <= cfg.aimToleranceDeg;
     }
