@@ -5,12 +5,15 @@ import axelotol.events.impl.TickEvent;
 import axelotol.modules.module.FunctionRegister;
 import axelotol.modules.module.ModuleStructure;
 import axelotol.modules.module.category.ModuleCategory;
+import axelotol.modules.module.setting.implement.BooleanSetting;
 import axelotol.modules.module.setting.implement.SelectSetting;
 import axelotol.util.Instance;
 import axelotol.util.timer.StopWatch;
 import net.minecraft.entity.projectile.FishingBobberEntity;
 import net.minecraft.item.Items;
 import net.minecraft.util.Hand;
+
+import java.util.concurrent.ThreadLocalRandom;
 
 @FunctionRegister(name = "AutoFish", category = ModuleCategory.PVE, description = "Автоматическая рыбалка с обходом античитов и анти-AFK")
 public class AutoFish extends ModuleStructure {
@@ -19,6 +22,9 @@ public class AutoFish extends ModuleStructure {
             .value(PveBypass.Profile.labels())
             .selected(PveBypass.Profile.SPOOKYTIME.label);
 
+    public final BooleanSetting antiAfk = new BooleanSetting("Анти-AFK", "Лёгкое движение камеры при перезабросе")
+            .setValue(true);
+
     private final StopWatch timer = new StopWatch();
     private boolean recastPending = false;
     private long nextDelayMs = 250L;
@@ -26,7 +32,7 @@ public class AutoFish extends ModuleStructure {
 
     public AutoFish() {
         super();
-        settings(bypass);
+        settings(bypass, antiAfk);
     }
 
     public static AutoFish getInstance() {
@@ -48,6 +54,12 @@ public class AutoFish extends ModuleStructure {
 
         if (recastPending) {
             if (timer.finished(nextDelayMs)) {
+                if (antiAfk.isValue()) {
+                    float yawOffset = (ThreadLocalRandom.current().nextFloat() - 0.5F) * 1.4F;
+                    float pitchOffset = (ThreadLocalRandom.current().nextFloat() - 0.5F) * 0.8F;
+                    mc.player.setYaw(mc.player.getYaw() + yawOffset);
+                    mc.player.setPitch(mc.player.getPitch() + pitchOffset);
+                }
                 mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
                 mc.player.swingHand(Hand.MAIN_HAND);
                 recastPending = false;

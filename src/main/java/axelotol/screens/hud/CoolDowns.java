@@ -64,7 +64,7 @@ public class CoolDowns extends AbstractHudElement {
     private float headWidth = -1f;
 
     public CoolDowns() {
-        super("CoolDowns", Anchor.BOTTOM_RIGHT, 20, 105, (int) MIN_WIDTH, (int) HudKit.HEAD, true);
+        super("CoolDowns", Anchor.TOP_LEFT, 16, 180, (int) MIN_WIDTH, (int) HudKit.HEAD, true);
         instance = this;
         stopAnimation();
     }

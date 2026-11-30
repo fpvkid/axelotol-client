@@ -72,7 +72,7 @@ public class TargetHud extends AbstractHudElement {
     private long lastUpdate = System.currentTimeMillis();
 
     public TargetHud() {
-        super("TargetHud", Anchor.CENTER, 0, 70, (int) WIDTH, (int) HEIGHT, true);
+        super("TargetHud", Anchor.BOTTOM, 0, 112, (int) WIDTH, (int) HEIGHT, true);
         stopAnimation();
     }
 

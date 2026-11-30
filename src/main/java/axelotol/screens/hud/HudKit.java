@@ -42,8 +42,8 @@ public final class HudKit {
     public static final float BAR = Ui.ROW;
     public static final float BADGE_H = Ui.ROW_SM;
 
-    public static final float R = Ui.R;
-    public static final float R_SM = Ui.R_SM;
+    public static final float R = 5f;
+    public static final float R_SM = 3f;
     public static final float R_LG = Ui.R_LG;
 
     public static final float LABEL = Ui.T_MICRO;
@@ -284,15 +284,14 @@ public final class HudKit {
                              int alpha) {
         float cursor = x + PAD;
         if (icon != null) {
-            icon.drawInRow(cursor, y, HEAD, ICON_SM, UiTheme.iconOn(alpha));
-            cursor += ICON_SM + GAP;
+            icon.drawInRow(x + w - PAD - ICON_SM, y, HEAD, ICON_SM, UiTheme.accent(alpha));
         }
         String tail = LangDict.tr(trailing);
-        float reserve = 0f;
+        float reserve = icon == null ? 0f : ICON_SM + GAP;
         if (tail != null && !tail.isEmpty()) {
             float tw = HudKit.w(tail, LABEL);
-            rightRow(tail, x + w - PAD, y, HEAD, LABEL, UiTheme.textFaint(alpha));
-            reserve = tw + GAP;
+            rightRow(tail, x + w - PAD - reserve, y, HEAD, LABEL, UiTheme.textFaint(alpha));
+            reserve += tw + GAP;
         }
         Ui.titleClipRow(title, cursor, y, HEAD, x + w - PAD - reserve - cursor, TEXT, UiTheme.text(alpha));
         return HEAD;

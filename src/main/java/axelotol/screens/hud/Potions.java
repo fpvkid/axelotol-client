@@ -111,7 +111,7 @@ public class Potions extends AbstractHudElement {
     private long lastTime = System.currentTimeMillis();
 
     public Potions() {
-        super("Potions", Anchor.TOP_RIGHT, 20, 110, (int) MIN_WIDTH, (int) HudKit.HEAD, true);
+        super("Potions", Anchor.TOP_RIGHT, 238, 48, (int) MIN_WIDTH, (int) HudKit.HEAD, true);
         stopAnimation();
     }
 

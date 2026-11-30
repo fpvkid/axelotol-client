@@ -123,7 +123,7 @@ public class Staff extends AbstractHudElement {
     private long lastNameCheck;
 
     public Staff() {
-        super("Staff", Anchor.TOP_LEFT, 16, 82, 86, (int) HudKit.HEAD, true);
+        super("Staff", Anchor.TOP_RIGHT, 8, 36, 86, (int) HudKit.HEAD, true);
         stopAnimation();
     }
 

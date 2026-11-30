@@ -33,6 +33,13 @@ public final class DragConfig extends JsonConfigUnit {
             "Party", new Position(Anchor.TOP_LEFT, 16f, 254f),
             "CoolDowns", new Position(Anchor.BOTTOM_RIGHT, 20f, 112f),
             "OffHand", new Position(Anchor.BOTTOM, -112f, 48f));
+    private static final Map<String, Position> PREVIOUS = Map.of(
+            "MediaPlayer", new Position(Anchor.BOTTOM_LEFT, 20, 90),
+            "CoolDowns", new Position(Anchor.BOTTOM_RIGHT, 20, 105),
+            "HotKeys", new Position(Anchor.TOP_RIGHT, 20, 20),
+            "Potions", new Position(Anchor.TOP_RIGHT, 20, 110),
+            "Staff", new Position(Anchor.TOP_LEFT, 16, 82),
+            "TargetHud", new Position(Anchor.CENTER, 0, 70));
     private record Position(Anchor anchor, float offX, float offY) {}
 
     private DragConfig() {
@@ -53,7 +60,7 @@ public final class DragConfig extends JsonConfigUnit {
             return null;
         }
         JsonObject root = new JsonObject();
-        root.addProperty("layoutVersion", 4);
+        root.addProperty("layoutVersion", 5);
         for (HudElement element : manager.getElements()) {
             if (element == null || element.getName() == null) {
                 continue;
@@ -129,8 +136,8 @@ public final class DragConfig extends JsonConfigUnit {
     }
 
     static boolean legacy(String name, JsonObject entry, int version) {
-        if (version >= 4) return false;
-        Position position = (version == 3 ? LOWER : version == 2 ? LARGE : OLD).get(name);
+        if (version >= 5) return false;
+        Position position = (version == 4 ? PREVIOUS : version == 3 ? LOWER : version == 2 ? LARGE : OLD).get(name);
         float offY = JsonStore.optFloat(entry, "offY", Float.NaN);
         if (version == 3 && "ArmorHud".equals(name) && entry.has("height")) {
             offY += JsonStore.optInt(entry, "height", 15) - 15f;

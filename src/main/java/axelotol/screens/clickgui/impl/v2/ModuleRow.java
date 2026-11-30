@@ -280,8 +280,9 @@ public final class ModuleRow {
         float tx = tuneX(x, w, g);
         float tune = tuneSize(g);
         float ty = y + (h - tune) * 0.5f;
+        Ui.inset(tx, ty, tune, tune, tune * 0.5f, alpha);
         if (tuneHovered || selection > 0.02f) {
-            Ui.fill(tx, ty, tune, tune, g.radiusControl,
+            Ui.fill(tx, ty, tune, tune, tune * 0.5f,
                     UiTheme.accentWash((int) (alpha * Math.max(selection, 0.5f)), tuneHovered ? 0.22f : 0.14f));
         }
         int tuneColor = selection > 0.5f

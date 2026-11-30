@@ -115,7 +115,7 @@ public final class SearchField {
         if (alpha <= 2) return;
 
         float focus = focusAnim.get();
-        float radius = g.radiusChip;
+        float radius = h * 0.5f;
         boolean hovered = Ui.hit(mouseX, mouseY, x, y, w, h);
 
         Ui.field(x, y, w, h, radius, alpha, focus, hovered);

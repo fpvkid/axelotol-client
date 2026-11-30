@@ -15,8 +15,8 @@ import axelotol.util.ui.UiTheme;
 
 public class Watermark extends AbstractHudElement {
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm");
-    private static final float HEIGHT = 24f;
-    private static final float MARK = 19.8f;
+    private static final float HEIGHT = 17f;
+    private static final float MARK = 14f;
     private final Spring width = new Spring(132f, HudKit.MOVE);
     private final HudKit.Flow flow = new HudKit.Flow();
     private String time = "00:00", fps = "0", ping = "0", tps = "20.0", speed = "0.0";

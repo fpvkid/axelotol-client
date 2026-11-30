@@ -191,7 +191,7 @@ public class MediaPlayer extends AbstractHudElement {
     }
 
     public MediaPlayer() {
-        super("MediaPlayer", Anchor.BOTTOM_LEFT, 20, 90, (int) WIDTH, (int) HEIGHT, true);
+        super("MediaPlayer", Anchor.TOP_LEFT, 16, 100, (int) WIDTH, (int) HEIGHT, true);
         startAnimation();
         startMediaThread();
     }

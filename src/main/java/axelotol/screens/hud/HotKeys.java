@@ -55,7 +55,7 @@ public class HotKeys extends AbstractHudElement {
     private long lastTime = System.currentTimeMillis();
 
     public HotKeys() {
-        super("HotKeys", Anchor.TOP_RIGHT, 20, 20, (int) MIN_WIDTH, (int) HudKit.HEAD, true);
+        super("HotKeys", Anchor.TOP_RIGHT, 138, 48, (int) MIN_WIDTH, (int) HudKit.HEAD, true);
         stopAnimation();
     }
 

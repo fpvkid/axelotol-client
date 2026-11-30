@@ -58,12 +58,14 @@ public final class PveBypass {
                 @Override
                 public Angle limitAngleChange(Angle currentAngle, Angle targetAngle, Vec3d vec3d, Entity entity) {
                     Angle delta = MathAngle.calculateDelta(currentAngle, targetAngle);
-                    float yawScale = 1.0F + Math.min(Math.abs(delta.getYaw()) / 30.0F, 1.0F);
-                    float pitchScale = 1.0F + Math.min(Math.abs(delta.getPitch()) / 30.0F, 1.0F);
-                    float yawStep = MathHelper.clamp(
-                            delta.getYaw() * smoothFactor * yawScale, -maxYawStep, maxYawStep);
-                    float pitchStep = MathHelper.clamp(
-                            delta.getPitch() * smoothFactor * pitchScale, -maxPitchStep, maxPitchStep);
+                    float distDeg = (float) Math.hypot(delta.getYaw(), delta.getPitch());
+                    float curve = distDeg > 25.0F ? 1.25F : (0.65F + (distDeg / 25.0F) * 0.60F);
+                    float yawStep = MathHelper.clamp(delta.getYaw() * smoothFactor * curve, -maxYawStep, maxYawStep);
+                    float pitchStep = MathHelper.clamp(delta.getPitch() * smoothFactor * curve, -maxPitchStep, maxPitchStep);
+                    if (smoothRotate && distDeg > 4.0F) {
+                        yawStep += (ThreadLocalRandom.current().nextFloat() - 0.5F) * 0.28F;
+                        pitchStep += (ThreadLocalRandom.current().nextFloat() - 0.5F) * 0.18F;
+                    }
                     Angle next = new Angle(
                             currentAngle.getYaw() + yawStep,
                             MathHelper.clamp(currentAngle.getPitch() + pitchStep, -89.5F, 89.5F)
@@ -109,7 +111,16 @@ public final class PveBypass {
     public static void rotateTo(Vec3d target, Profile profile, ModuleStructure owner) {
         if (target == null) return;
         Angle angle = MathAngle.calculateAngle(target);
-        AngleConnection.INSTANCE.rotateTo(angle, 2, profile.angleConfig, TaskPriority.HIGH_IMPORTANCE_1, owner);
+        AngleConnection.INSTANCE.rotateTo(angle, 6, profile.angleConfig, TaskPriority.HIGH_IMPORTANCE_1, owner);
+    }
+
+    public static void holdSilent(ModuleStructure owner, Profile profile) {
+        AngleConnection ac = AngleConnection.INSTANCE;
+        Angle held = ac.getCurrentAngle();
+        if (held == null) held = ac.getOutgoingAngle();
+        if (held == null) held = ac.getServerAngle();
+        if (held == null) return;
+        ac.rotateTo(held, 6, profile.angleConfig, TaskPriority.HIGH_IMPORTANCE_1, owner);
     }
 
     public static void selectBestTool(BlockState state) {

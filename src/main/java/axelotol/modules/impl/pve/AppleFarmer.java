@@ -182,13 +182,13 @@ public class AppleFarmer extends ModuleStructure {
         }
     }
 
-    private static final long TREE_SCAN_INTERVAL_MS = 90L;
-    private static final long IDLE_TREE_SCAN_INTERVAL_MS = 450L;
+    private static final long TREE_SCAN_INTERVAL_MS = 320L;
+    private static final long IDLE_TREE_SCAN_INTERVAL_MS = 600L;
     private static final long UNREACHABLE_IGNORE_MS = 60_000L;
     private static final long ROLLBACK_WINDOW_MS = 2500L;
     private static final long DROP_STUCK_MS = 1800L;
     private static final long DROP_IGNORE_MS = 20_000L;
-    private static final int TREE_SCAN_RAYCAST_BUDGET = 48;
+    private static final int TREE_SCAN_RAYCAST_BUDGET = 12;
     private static final int MAX_UNREACHABLE_SKIP_PER_TICK = 16;
     private static final int TREE_SCAN_MIN_DY = -3;
     private static final int TREE_SCAN_MAX_DY = 14;
@@ -562,21 +562,18 @@ public class AppleFarmer extends ModuleStructure {
             Vec3d spot = findBlockVisibleSpot(breakTarget, mc.player.getEyePos(), reach, true);
             updateBlockAim(breakTarget, spot, AimMode.BREAK, profile, cfg, reach);
         } else if (dropTarget != null && dropTarget.isAlive()) {
-            if (silent.isValue()) {
-                clearAimPoint();
-                releaseRotation();
-            } else {
-                Vec3d candidate = dropTarget.getEntityPos().add(0, 0.35, 0);
-                if (aimMode != AimMode.DROP || aimEntity != dropTarget || aimPoint == null
-                        || aimPoint.squaredDistanceTo(candidate) > 0.25) {
-                    beginNewTurn(candidate);
-                    aimPoint = candidate;
-                }
-                aimMode = AimMode.DROP;
-                aimBlock = null;
-                aimEntity = dropTarget;
-                releaseRotation();
+            double ox = ((dropTarget.getId() & 7) - 3.5) * 0.025;
+            double oz = (((dropTarget.getId() >> 3) & 7) - 3.5) * 0.025;
+            Vec3d candidate = dropTarget.getEntityPos().add(ox, 0.32, oz);
+            if (aimMode != AimMode.DROP || aimEntity != dropTarget || aimPoint == null
+                    || aimPoint.squaredDistanceTo(candidate) > 0.25) {
+                beginNewTurn(candidate);
+                aimPoint = candidate;
             }
+            aimMode = AimMode.DROP;
+            aimBlock = null;
+            aimEntity = dropTarget;
+            applyRotation(profile, cfg, reach);
         } else if (placeTarget != null) {
             Vec3d spot = placeTarget.equals(farmSpot)
                     ? findBlockVisibleSpot(placeTarget, mc.player.getEyePos(), reach, true)
@@ -699,6 +696,10 @@ public class AppleFarmer extends ModuleStructure {
     }
 
     private void releaseRotation() {
+        if (isState() && silent.isValue()) {
+            PveBypass.holdSilent(this, PveBypass.Profile.byName(bypass.getSelected()));
+            return;
+        }
         if (AngleConnection.INSTANCE.isControlledBy(this)) {
             AngleConnection.INSTANCE.release(this);
         }

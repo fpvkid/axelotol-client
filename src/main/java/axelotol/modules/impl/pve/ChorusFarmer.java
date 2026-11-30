@@ -246,14 +246,14 @@ public class ChorusFarmer extends ModuleStructure {
         }
     }
 
-    private static final long TREE_SCAN_INTERVAL_MS = 250L;
+    private static final long TREE_SCAN_INTERVAL_MS = 500L;
     private static final long UNREACHABLE_IGNORE_MS = 25_000L;
     private static final long MELEE_UNREACHABLE_MS = 18_000L;
     private static final long ROLLBACK_WINDOW_MS = 2500L;
     private static final long DROP_STUCK_MS = 2000L;
     private static final long DROP_IGNORE_MS = 18_000L;
     private static final int SCAN_MIN_DY = -4;
-    private static final int SCAN_MAX_DY = 26;
+    private static final int SCAN_MAX_DY = 18;
     private static final int MAX_AIM_LOSS_TICKS = 3;
     private static final int MAX_ROTATION_WAIT_TICKS = 10;
     private static final double STAND_ARRIVAL_RADIUS = 0.85;
@@ -654,21 +654,18 @@ public class ChorusFarmer extends ModuleStructure {
                 updateWalkLook(AimMode.SHOOT);
             }
         } else if (dropTarget != null && dropTarget.isAlive()) {
-            if (silent.isValue()) {
-                clearAimPoint();
-                releaseRotation();
-            } else {
-                Vec3d candidate = dropTarget.getEntityPos().add(0, 0.35, 0);
-                if (aimMode != AimMode.DROP || aimEntity != dropTarget || aimPoint == null
-                        || aimPoint.squaredDistanceTo(candidate) > 0.25) {
-                    beginNewTurn(candidate);
-                    aimPoint = candidate;
-                }
-                aimMode = AimMode.DROP;
-                aimBlock = null;
-                aimEntity = dropTarget;
-                releaseRotation();
+            double ox = ((dropTarget.getId() & 7) - 3.5) * 0.025;
+            double oz = (((dropTarget.getId() >> 3) & 7) - 3.5) * 0.025;
+            Vec3d candidate = dropTarget.getEntityPos().add(ox, 0.32, oz);
+            if (aimMode != AimMode.DROP || aimEntity != dropTarget || aimPoint == null
+                    || aimPoint.squaredDistanceTo(candidate) > 0.25) {
+                beginNewTurn(candidate);
+                aimPoint = candidate;
             }
+            aimMode = AimMode.DROP;
+            aimBlock = null;
+            aimEntity = dropTarget;
+            applyRotation(profile, cfg, reach, false);
         } else if (placeSoilTarget != null) {
             Vec3d spot = findTopSpotIfVisible(placeSoilTarget, reach);
             updateBlockAim(placeSoilTarget, spot, AimMode.PLACE, profile, cfg, reach);
@@ -785,6 +782,10 @@ public class ChorusFarmer extends ModuleStructure {
     }
 
     private void releaseRotation() {
+        if (isState() && silent.isValue()) {
+            PveBypass.holdSilent(this, PveBypass.Profile.byName(bypass.getSelected()));
+            return;
+        }
         if (AngleConnection.INSTANCE.isControlledBy(this)) {
             AngleConnection.INSTANCE.release(this);
         }
@@ -1562,15 +1563,19 @@ public class ChorusFarmer extends ModuleStructure {
 
         flowers.sort(Comparator.comparingDouble(pos -> eyes.squaredDistanceTo(Vec3d.ofCenter(pos))));
 
-        // Сначала проверяем цветки, до которых уже достаём топором с места
+        // Сначала проверяем цветки, до которых уже достаём топором с места (ограничиваем бюджет raycast)
+        int checkedVisible = 0;
         for (BlockPos flower : flowers) {
+            if (checkedVisible++ >= 8) break;
             if (findBlockVisibleSpot(flower, eyes, reach, false) != null) {
                 return flower;
             }
         }
 
-        // Затем проверяем цветки, к которым можно подойти и срубить топором
+        // Затем проверяем ближайшие цветки, к которым можно подойти и срубить топором
+        int checkedApproach = 0;
         for (BlockPos flower : flowers) {
+            if (checkedApproach++ >= 5) break;
             BlockPos blocker = populateBreakStandCandidates(flower, true, reach, now);
             if (blocker != null) {
                 resetBreakNavigation();
@@ -1625,7 +1630,9 @@ public class ChorusFarmer extends ModuleStructure {
         if (candidates.isEmpty()) return null;
 
         candidates.sort(Comparator.comparingDouble(pos -> eyes.squaredDistanceTo(Vec3d.ofCenter(pos))));
+        int checkedRoots = 0;
         for (BlockPos root : candidates) {
+            if (checkedRoots++ >= 5) break;
             if (findBlockVisibleSpot(root, eyes, reach, false) != null) {
                 return root;
             }
@@ -1899,7 +1906,9 @@ public class ChorusFarmer extends ModuleStructure {
 
         BlockPos closestBlockedBlocker = null;
         double closestBlockedDist = Double.MAX_VALUE;
+        int checkedStands = 0;
         for (BlockPos stand : raw) {
+            if (checkedStands++ >= 12) break;
             BlockPos immutable = stand.toImmutable();
             if (breakStandCandidates.contains(immutable)) continue;
             if (eyeDistanceSqToBlock(immutable, target) > safeReachSq) continue;
@@ -1942,6 +1951,17 @@ public class ChorusFarmer extends ModuleStructure {
                 activeBreakStand = candidate;
                 breakStuckTimer.reset();
                 return true;
+            }
+            double distSq = mc.player.getBlockPos().getSquaredDistance(candidate);
+            if (distSq > 144.0) {
+                // Для больших ферм: шагаем к промежуточной точке в сторону далёкой грядки
+                Vec3d dir = Vec3d.ofCenter(candidate).subtract(mc.player.getEntityPos()).normalize();
+                BlockPos mid = BlockPos.ofFloored(mc.player.getEntityPos().add(dir.multiply(12.0)));
+                if (movement.navigateTo(mid) && !movement.getPath().isEmpty()) {
+                    activeBreakStand = mid;
+                    breakStuckTimer.reset();
+                    return true;
+                }
             }
             movement.halt();
         }

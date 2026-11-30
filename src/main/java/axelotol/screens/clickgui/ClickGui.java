@@ -146,6 +146,7 @@ public class ClickGui extends Screen implements IMinecraft {
     private float viewX;
     private float viewW;
     private float viewTabW;
+    private float viewY;
     private final float[] viewTabX = new float[VIEW_ICONS.length];
     private final float[] viewTabWs = new float[VIEW_ICONS.length];
     private float searchX;
@@ -758,8 +759,9 @@ public class ClickGui extends Screen implements IMinecraft {
 
         chipH = g.scaled(16f);
         chipY = windowY + (g.headerH - chipH) * 0.5f;
+        viewY = windowY + windowH - g.pad - chipH;
         viewTabW = g.scaled(16f);
-        viewX = windowX + g.pad + g.railW + g.scaled(6f);
+        viewX = windowX + g.pad;
         viewW = 0f;
         for (int i = 0; i < VIEW_ICONS.length; i++) {
             float label = Ui.titleWidth(Lang.t(VIEW_KEYS[i]), g.tabSize) + g.scaled(4f);
@@ -772,11 +774,12 @@ public class ClickGui extends Screen implements IMinecraft {
 
         if (activeView == View.MANAGER) {
             float top = bodyY + g.scaled(3f);
-            manager.setBounds(windowX + g.pad, top, windowW - g.pad * 2f, bodyY + bodyH - top);
+            float managerX = viewX + g.railW + g.scaled(10f);
+            manager.setBounds(managerX, top, right - managerX, bodyY + bodyH - top);
             return;
         }
 
-        searchW = Math.min(g.scaled(176f + 64f * focusDim.get()), right - viewX - viewW - g.scaled(12f));
+        searchW = Math.min(g.scaled(176f + 64f * focusDim.get()), (right - viewX - g.railW) * 0.5f);
         searchX = right - searchW;
 
         float contentY = bodyY + g.scaled(3f);
@@ -786,26 +789,26 @@ public class ClickGui extends Screen implements IMinecraft {
         railY = contentY;
         float slots = RAIL_COUNT - 2 + HEAD_SCALE * 2f;
         railRowH = Math.min(g.railRowH,
-                (contentH - g.scaled(12f) - g.railPad * 2f - g.railGap * (RAIL_COUNT - 1)) / slots);
+                (contentH - chipH - g.scaled(20f) - g.railPad * 2f - g.railGap * (RAIL_COUNT - 1)) / slots);
         railH = g.scaled(12f) + g.railPad * 2f + slots * railRowH + g.railGap * (RAIL_COUNT - 1);
 
         boolean pageView = page() != null;
         boolean full = pageView || (searching() && visible.isEmpty());
-        panelW = full ? 0f : Math.min(g.panelW, (windowW - g.pad * 2f) * 0.38f);
+        panelW = full ? 0f : (right - railX - g.railW - g.scaled(16f)) * 0.5f;
         panelX = right - panelW;
         panelTop = contentY;
         panelH = contentH;
 
         layoutPanel(g);
 
-        listX = railX + g.railW + g.scaled(5f);
+        listX = railX + g.railW + g.scaled(10f);
         listW = full
                 ? Math.max(g.scaled(80f), right - listX - g.scaled(6f))
                 : Math.max(g.scaled(80f), panelX - listX - g.scaled(6f));
         listBodyY = contentY + (pageView ? 0f : g.scaled(18f) * headIn.get());
         listH = contentH - (listBodyY - contentY);
 
-        listColumns = g.columnsFor(listW);
+        listColumns = 1;
         listColW = g.columnWidth(listW, listColumns);
         listContentH = pageView ? pageContentH : measureContentHeight(listColumns, g);
     }
@@ -1166,7 +1169,7 @@ public class ClickGui extends Screen implements IMinecraft {
         for (ModuleRow row : rows.values()) row.syncState();
 
         for (int i = 0; i < VIEW_ICONS.length; i++) {
-            boolean over = Ui.hit(mouseX, mouseY, viewTabX[i], chipY, viewTabWs[i], chipH);
+            boolean over = Ui.hit(mouseX, mouseY, viewTabX[i], viewY, viewTabWs[i], chipH);
             viewHover[i].toward(over).update(delta);
         }
 
@@ -1218,7 +1221,7 @@ public class ClickGui extends Screen implements IMinecraft {
         float mark = g.scaled(22f);
         float brandX = windowX + g.pad;
         float textX = brandX + mark + g.scaled(4f);
-        float availW = Math.max(g.scaled(20f), viewX - g.scaled(5f) - textX);
+        float availW = Math.max(g.scaled(20f), viewX + g.railW - g.scaled(5f) - textX);
         float wordSize = g.scaled(9.2f);
         float rawW = Ui.boldWidth(Brand.WORDMARK, wordSize);
         if (rawW > availW && rawW > 0f) {
@@ -1226,6 +1229,11 @@ public class ClickGui extends Screen implements IMinecraft {
         }
         Brand.mark(brandX, windowY + (g.headerH - mark) * 0.5f, mark, alpha / 255f);
         Ui.boldRow(Brand.WORDMARK, textX, windowY, g.headerH, wordSize, UiTheme.text(alpha));
+        float contentX = viewX + g.railW + g.scaled(10f);
+        String heading = activeView == View.MANAGER ? Lang.t(VIEW_KEYS[1]) : railLabel(railRow);
+        float headingRight = activeView == View.MANAGER ? windowX + windowW - g.pad : searchX - g.pad;
+        Ui.boldClipRow(heading, contentX, windowY, g.headerH, headingRight - contentX, g.headSize, UiTheme.text(alpha));
+        Ui.fill(contentX - g.scaled(5f), windowY + g.pad, g.scaled(0.6f), windowH - 2f * g.pad, 0f, UiTheme.line(alpha));
         renderViewTabs(mouseX, mouseY, (int) (alpha * (1f - 0.45f * focusDim.get())), g);
 
         if (activeView != View.MANAGER) {
@@ -1236,7 +1244,7 @@ public class ClickGui extends Screen implements IMinecraft {
     }
 
     private void renderViewTabs(float mouseX, float mouseY, int alpha, GuiLayout g) {
-        Ui.inset(viewX, chipY, viewW, chipH, g.radiusChip, (int) (alpha * 0.8f));
+        Ui.inset(viewX, viewY, viewW, chipH, chipH * 0.5f, (int) (alpha * 0.8f));
 
         int index = activeView.ordinal();
         float bevel = g.scaled(0.9f);
@@ -1244,8 +1252,8 @@ public class ClickGui extends Screen implements IMinecraft {
         float pillX = Math.min(viewLead.get(), viewTail.get()) - half;
         float pillW = Math.abs(viewLead.get() - viewTail.get()) + half * 2f;
         if (pillW > bevel * 2f) {
-            Ui.selection(pillX + bevel, chipY + bevel, pillW - bevel * 2f,
-                    chipH - bevel * 2f, g.radiusControl, alpha);
+            Ui.selection(pillX + bevel, viewY + bevel, pillW - bevel * 2f,
+                    chipH - bevel * 2f, chipH * 0.5f - bevel, alpha);
         }
 
         for (int i = 0; i < VIEW_ICONS.length; i++) {
@@ -1255,7 +1263,7 @@ public class ClickGui extends Screen implements IMinecraft {
             float hover = viewHover[i].get();
 
             if (!active && hover > 0.01f) {
-                Ui.hover(x + bevel, chipY + bevel, w - bevel * 2f, chipH - bevel * 2f,
+                Ui.hover(x + bevel, viewY + bevel, w - bevel * 2f, chipH - bevel * 2f,
                         g.radiusControl, alpha, hover * 0.8f);
             }
 
@@ -1264,13 +1272,13 @@ public class ClickGui extends Screen implements IMinecraft {
             int idle = UiTheme.mix(UiTheme.textFaint(alpha), UiTheme.text(alpha), Math.max(0.2f, hover));
             int color = UiTheme.mix(idle, UiTheme.text(alpha), onPill);
 
-            VIEW_ICONS[i].drawInRow(x + g.scaled(5.2f), chipY, chipH, g.iconChip,
+            VIEW_ICONS[i].drawInRow(x + g.scaled(5.2f), viewY, chipH, g.iconChip,
                     UiTheme.mix(idle, UiTheme.iconOn(alpha), onPill));
 
             float labelX = x + g.scaled(5.2f) + g.iconChip + g.scaled(3.2f);
             float room = x + w - g.scaled(3.4f) - labelX;
             if (room > g.scaled(2f)) {
-                Ui.titleClipRow(Lang.t(VIEW_KEYS[i]), labelX, chipY, chipH, room, g.tabSize, color);
+                Ui.titleClipRow(Lang.t(VIEW_KEYS[i]), labelX, viewY, chipH, room, g.tabSize, color);
             }
         }
     }
@@ -1280,7 +1288,7 @@ public class ClickGui extends Screen implements IMinecraft {
         int tint = alpha;
         float sbX = railX - g.scaled(3f);
         float sbW = g.railW + g.scaled(6f);
-        float sbH = Math.max(g.scaled(40f), bodyH - g.scaled(4f));
+        float sbH = Math.max(g.scaled(40f), viewY - railY - g.scaled(4f));
         Ui.fill(sbX, railY - g.scaled(2f), sbW, sbH, g.radiusCard, UiTheme.sink((int) (alpha * 0.34f)));
         Ui.hairline(sbX, railY - g.scaled(2f), sbW, sbH, g.radiusCard, UiTheme.textGhost((int) (alpha * 0.35f)));
 
@@ -1731,7 +1739,7 @@ public class ClickGui extends Screen implements IMinecraft {
         if (button == 0) {
             releasePreview();
             for (int i = 0; i < VIEW_ICONS.length; i++) {
-                if (Ui.hit(mouseX, mouseY, viewTabX[i], chipY, viewTabWs[i], chipH)) {
+                if (Ui.hit(mouseX, mouseY, viewTabX[i], viewY, viewTabWs[i], chipH)) {
                     switchView(View.values()[i]);
                     return true;
                 }

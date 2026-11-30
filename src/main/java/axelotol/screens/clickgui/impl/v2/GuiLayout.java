@@ -79,13 +79,13 @@ public final class GuiLayout {
         windowY = (viewportH - windowH) * 0.5f;
 
         pad = Ui.PAD_LG * s;
-        headerH = 28f * s;
+        headerH = 36f * s;
 
-        radiusWindow = Ui.R_XL * s;
-        radiusCard = Ui.R * s;
-        radiusRow = Ui.R * s;
-        radiusChip = Ui.R_SM * s;
-        radiusControl = Ui.R_SM * s;
+        radiusWindow = 12f * s;
+        radiusCard = 7f * s;
+        radiusRow = 6f * s;
+        radiusChip = 5f * s;
+        radiusControl = 4f * s;
 
         moduleRowH = Math.max(28f, 30f * s);
         moduleRowGap = 5f * s;
@@ -93,8 +93,8 @@ public final class GuiLayout {
         moduleColMin = Math.max(136f, 148f * s);
         moduleColMax = 320f * s;
 
-        railW = 78f * s;
-        railRowH = 16f * s;
+        railW = 118f * s;
+        railRowH = 20f * s;
         railGap = 2f * s;
         railPad = 2f * s;
 
