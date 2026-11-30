@@ -277,7 +277,7 @@ public class ChorusFarmer extends ModuleStructure {
             .setValue(true);
 
     public final SliderSettings radius = new SliderSettings("Радиус", "Радиус поиска хоруса, эндерняка, сундуков и дропа")
-            .range(4, 24)
+            .range(4, 200)
             .setValue(14);
 
     public final SliderSettings bowRange = new SliderSettings("Дистанция лука", "Максимальная дистанция стрельбы по цветам хоруса")
@@ -338,6 +338,10 @@ public class ChorusFarmer extends ModuleStructure {
     private BlockPos lastBreakingPos;
     private BlockPos breakStandOwner;
     private BlockPos activeBreakStand;
+    private BlockPos confirmedBreakTarget;
+    private int confirmedBreakTicks;
+    private BlockPos confirmedShootTarget;
+    private int confirmedShootTicks;
     private int breakStandIndex;
     private int aimLossTicks;
     private int rotationWaitTicks;
@@ -426,6 +430,10 @@ public class ChorusFarmer extends ModuleStructure {
         holdingUse = false;
         breakTarget = null;
         lastBreakingPos = null;
+        confirmedBreakTarget = null;
+        confirmedBreakTicks = 0;
+        confirmedShootTarget = null;
+        confirmedShootTicks = 0;
         resetBreakNavigation();
         placeSoilTarget = null;
         chestTarget = null;
@@ -997,6 +1005,15 @@ public class ChorusFarmer extends ModuleStructure {
             }
         }
 
+        if (breakTarget == null) {
+            confirmedBreakTarget = null;
+            confirmedBreakTicks = 0;
+        }
+        if (shootTarget == null) {
+            confirmedShootTarget = null;
+            confirmedShootTicks = 0;
+        }
+
         // 1. РУБКА ТОПОРОМ (доступный цветок хоруса ИЛИ корень куста без цветов)
         if (breakTarget != null) {
             releaseUse();
@@ -1004,6 +1021,28 @@ public class ChorusFarmer extends ModuleStructure {
             placeSoilTarget = null;
 
             boolean breakingFlower = mc.world.getBlockState(breakTarget).getBlock() == Blocks.CHORUS_FLOWER;
+            Block breakBlock = mc.world.getBlockState(breakTarget).getBlock();
+            if ((breakingFlower && breakBlock != Blocks.CHORUS_FLOWER)
+                    || (!breakingFlower && !isChorusPlant(breakBlock))) {
+                stopBreaking();
+                breakTarget = null;
+                confirmedBreakTarget = null;
+                confirmedBreakTicks = 0;
+                resetBreakNavigation();
+                movement.halt();
+                return;
+            }
+
+            if (!breakTarget.equals(confirmedBreakTarget)) {
+                confirmedBreakTarget = breakTarget.toImmutable();
+                confirmedBreakTicks = 1;
+            } else {
+                confirmedBreakTicks++;
+            }
+            if (confirmedBreakTicks < 2) {
+                movement.halt();
+                return;
+            }
             if (breakStuckTimer.finished(2800L)) {
                 if (breakingFlower) {
                     // Не получилось срубить цветок топором — отдаём его луку
@@ -1067,6 +1106,18 @@ public class ChorusFarmer extends ModuleStructure {
                     lastBreakingPos = breakTarget.toImmutable();
                 }
 
+                BlockState liveBreakState = mc.world.getBlockState(breakTarget);
+                if ((breakingFlower && liveBreakState.getBlock() != Blocks.CHORUS_FLOWER)
+                        || (!breakingFlower && !isChorusPlant(liveBreakState.getBlock()))) {
+                    stopBreaking();
+                    breakTarget = null;
+                    confirmedBreakTarget = null;
+                    confirmedBreakTicks = 0;
+                    resetBreakNavigation();
+                    movement.halt();
+                    return;
+                }
+
                 if (mc.interactionManager.updateBlockBreakingProgress(breakTarget, lookHit.getSide())) {
                     isBreaking = true;
                     breakStuckTimer.reset();
@@ -1090,6 +1141,29 @@ public class ChorusFarmer extends ModuleStructure {
         if (shootTarget != null) {
             clearDropTarget();
             placeSoilTarget = null;
+
+            if (mc.world.getBlockState(shootTarget).getBlock() != Blocks.CHORUS_FLOWER) {
+                releaseUse();
+                shootTarget = null;
+                shootStandTarget = null;
+                currentShotSolution = null;
+                confirmedShootTarget = null;
+                confirmedShootTicks = 0;
+                movement.halt();
+                treeScanTimer.setMs(TREE_SCAN_INTERVAL_MS);
+                return;
+            }
+
+            if (!shootTarget.equals(confirmedShootTarget)) {
+                confirmedShootTarget = shootTarget.toImmutable();
+                confirmedShootTicks = 1;
+            } else {
+                confirmedShootTicks++;
+            }
+            if (confirmedShootTicks < 2) {
+                movement.halt();
+                return;
+            }
 
             if (!hasItemAnywhere(Items.BOW)) {
                 releaseUse();
@@ -1160,6 +1234,18 @@ public class ChorusFarmer extends ModuleStructure {
 
                 bowDrawTicks++;
                 if (bowDrawTicks >= targetDrawTicks && isShotAimReady(solution, cfg)) {
+                    if (shootTarget == null
+                            || mc.world.getBlockState(shootTarget).getBlock() != Blocks.CHORUS_FLOWER) {
+                        releaseUse();
+                        shootTarget = null;
+                        shootStandTarget = null;
+                        currentShotSolution = null;
+                        confirmedShootTarget = null;
+                        confirmedShootTicks = 0;
+                        movement.halt();
+                        treeScanTimer.setMs(TREE_SCAN_INTERVAL_MS);
+                        return;
+                    }
                     mc.options.useKey.setPressed(false);
                     holdingUse = false;
                     mc.interactionManager.stopUsingItem(mc.player);
