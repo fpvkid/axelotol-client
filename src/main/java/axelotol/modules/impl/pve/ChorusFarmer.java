@@ -172,7 +172,7 @@ public class ChorusFarmer extends ModuleStructure {
             String key = selected == null ? "" : selected.toLowerCase(Locale.ROOT);
             if (key.contains("funtime") || key.contains("spooky") || key.contains("ft")) {
                 return new ServerBypassConfig(
-                        4.25, 2.8F, 1.6F, true,
+                        4.25, 2.8F, 0.95F, true,
                         55L, 95L,
                         85L, 135L,
                         220L, 340L,
@@ -183,7 +183,7 @@ public class ChorusFarmer extends ModuleStructure {
             }
             if (key.contains("holy") || key.contains("really") || key.contains("rw") || key.contains("hw")) {
                 return new ServerBypassConfig(
-                        4.20, 2.5F, 1.5F, true,
+                        4.20, 2.5F, 0.95F, true,
                         65L, 105L,
                         95L, 150L,
                         250L, 380L,
@@ -194,7 +194,7 @@ public class ChorusFarmer extends ModuleStructure {
             }
             if (key.contains("matrix") || key.contains("intave") || key.contains("polar")) {
                 return new ServerBypassConfig(
-                        4.18, 2.3F, 1.4F, true,
+                        4.18, 2.3F, 0.90F, true,
                         75L, 120L,
                         110L, 170L,
                         280L, 420L,
@@ -205,7 +205,7 @@ public class ChorusFarmer extends ModuleStructure {
             }
             if (key.contains("grim") || key.contains("vulcan") || key.contains("ncp") || key.contains("aac") || key.contains("spartan")) {
                 return new ServerBypassConfig(
-                        4.25, 2.6F, 1.6F, true,
+                        4.25, 2.6F, 0.95F, true,
                         60L, 95L,
                         90L, 140L,
                         230L, 360L,
@@ -215,7 +215,7 @@ public class ChorusFarmer extends ModuleStructure {
                 );
             }
             return new ServerBypassConfig(
-                    4.35, 3.4F, 2.0F, false,
+                    4.35, 3.4F, 1.15F, false,
                     45L, 75L,
                     70L, 110L,
                     180L, 280L,
@@ -963,7 +963,8 @@ public class ChorusFarmer extends ModuleStructure {
                     currentShotSolution = null;
                     shootStuckTimer.reset();
                     double dist = mc.player.getEyePos().distanceTo(Vec3d.ofCenter(shootTarget));
-                    targetDrawTicks = cfg.nextBowDrawTicks(random, dist);
+                    boolean highFlower = shootTarget.getY() - mc.player.getBlockPos().getY() >= 4;
+                    targetDrawTicks = highFlower ? 20 : cfg.nextBowDrawTicks(random, dist);
                 } else {
                     BlockPos root = findNextRootToChop(reach, now);
                     if (root != null) {
@@ -1252,7 +1253,7 @@ public class ChorusFarmer extends ModuleStructure {
                 if (shootStandTarget == null || isAlreadyAtStand(shootStandTarget)) {
                     shootStandTarget = findShootingStand(shootTarget, rad, maxBowDist);
                     if (shootStandTarget == null) {
-                        ignoredUntil.put(shootTarget, now + UNREACHABLE_IGNORE_MS);
+                        ignoredUntil.put(shootTarget, now + 6_000L);
                         shootTarget = null;
                         movement.halt();
                         return;
@@ -1691,7 +1692,11 @@ public class ChorusFarmer extends ModuleStructure {
         }
         Vec3d launch = new Vec3d(eyes.x, eyes.y - 0.1, eyes.z);
         Vec3d center = Vec3d.ofCenter(targetPos);
-        if (launch.squaredDistanceTo(center) > maxRange * maxRange) {
+        double dx = center.x - launch.x;
+        double dz = center.z - launch.z;
+        double horiz = Math.hypot(dx, dz);
+        double maxTotalRange = Math.max(maxRange + 12.0, 30.0);
+        if (horiz > maxRange || launch.squaredDistanceTo(center) > maxTotalRange * maxTotalRange) {
             return null;
         }
 
@@ -1700,14 +1705,20 @@ public class ChorusFarmer extends ModuleStructure {
         double speed = pull * 3.0;
         if (speed < 1.0) return null;
 
+        double ux = horiz > 1.0E-4 ? dx / horiz : 0.0;
+        double uz = horiz > 1.0E-4 ? dz / horiz : 0.0;
+
         Vec3d[] targetPoints = {
                 center,
-                center.add(0, 0.22, 0),
-                center.add(0, -0.22, 0),
-                center.add(0.26, 0, 0),
-                center.add(-0.26, 0, 0),
-                center.add(0, 0, 0.26),
-                center.add(0, 0, -0.26)
+                center.add(0, 0.20, 0),
+                center.add(-ux * 0.24, 0.22, -uz * 0.24),
+                center.add(-ux * 0.24, 0.08, -uz * 0.24),
+                center.add(0, 0.34, 0),
+                center.add(-ux * 0.28, -0.08, -uz * 0.28),
+                center.add(0.18, 0.12, 0),
+                center.add(-0.18, 0.12, 0),
+                center.add(0, 0.12, 0.18),
+                center.add(0, 0.12, -0.18)
         };
 
         for (Vec3d tp : targetPoints) {
@@ -1719,6 +1730,31 @@ public class ChorusFarmer extends ModuleStructure {
         return null;
     }
 
+    private double simulateArrowYAtTarget(Vec3d launch, Vec3d targetPoint, double horiz, float yaw, float pitch, double speed) {
+        Angle angle = new Angle(yaw, pitch);
+        Vec3d vel = angle.toVector().multiply(speed);
+        Vec3d pos = launch;
+        double prevHoriz = 0.0;
+
+        for (int tick = 1; tick <= 60; tick++) {
+            Vec3d next = pos.add(vel);
+            double nextHoriz = Math.hypot(next.x - launch.x, next.z - launch.z);
+            if (horiz < 0.2) {
+                if (next.y >= targetPoint.y) {
+                    return next.y;
+                }
+            } else if (nextHoriz >= horiz) {
+                double denom = Math.max(nextHoriz - prevHoriz, 1.0E-5);
+                double alpha = MathHelper.clamp((horiz - prevHoriz) / denom, 0.0, 1.0);
+                return pos.y + (next.y - pos.y) * alpha;
+            }
+            pos = next;
+            prevHoriz = nextHoriz;
+            vel = vel.multiply(0.99).add(0.0, -0.05, 0.0);
+        }
+        return Double.NaN;
+    }
+
     private ShotSolution simulateBallisticAim(Vec3d launch, Vec3d targetPoint, BlockPos targetPos, double speed) {
         double dx = targetPoint.x - launch.x;
         double dz = targetPoint.z - launch.z;
@@ -1728,54 +1764,51 @@ public class ChorusFarmer extends ModuleStructure {
         float yaw = horiz > 1.0E-4
                 ? (float) MathHelper.wrapDegrees(Math.toDegrees(Math.atan2(dz, dx)) - 90.0)
                 : mc.player.getYaw();
-        float pitch = (float) MathHelper.clamp(-Math.toDegrees(Math.atan2(dy, Math.max(horiz, 1.0E-4))), -89.0, 89.0);
+        float directPitch = (float) MathHelper.clamp(-Math.toDegrees(Math.atan2(dy, Math.max(horiz, 1.0E-4))), -86.0, 86.0);
 
-        for (int iter = 0; iter < 7; iter++) {
-            Angle angle = new Angle(yaw, pitch);
-            Vec3d vel = angle.toVector().multiply(speed);
-            Vec3d pos = launch;
-            double prevHoriz = 0.0;
-            boolean reached = false;
-            double simY = pos.y;
-
-            for (int tick = 1; tick <= 45; tick++) {
-                Vec3d next = pos.add(vel);
-                double nextHoriz = Math.hypot(next.x - launch.x, next.z - launch.z);
-                if (horiz < 0.2) {
-                    if (next.y >= targetPoint.y) {
-                        reached = true;
-                        simY = next.y;
-                        break;
-                    }
-                } else if (nextHoriz >= horiz) {
-                    double denom = Math.max(nextHoriz - prevHoriz, 1.0E-5);
-                    double alpha = MathHelper.clamp((horiz - prevHoriz) / denom, 0.0, 1.0);
-                    simY = pos.y + (next.y - pos.y) * alpha;
-                    reached = true;
+        float lowPitch = directPitch;
+        float highPitch = Float.NaN;
+        double lowY = simulateArrowYAtTarget(launch, targetPoint, horiz, yaw, lowPitch, speed);
+        if (!Double.isNaN(lowY) && lowY >= targetPoint.y) {
+            highPitch = lowPitch;
+        } else {
+            for (float probe = directPitch - 2.0F; probe >= -86.5F; probe -= 2.5F) {
+                double simY = simulateArrowYAtTarget(launch, targetPoint, horiz, yaw, probe, speed);
+                if (!Double.isNaN(simY) && simY >= targetPoint.y) {
+                    highPitch = probe;
                     break;
                 }
-                pos = next;
-                prevHoriz = nextHoriz;
-                vel = vel.multiply(0.99).add(0.0, -0.05, 0.0);
+                lowPitch = probe;
             }
-
-            if (!reached) {
-                return null;
-            }
-            double errY = targetPoint.y - simY;
-            if (Math.abs(errY) < 0.03) {
-                break;
-            }
-            pitch = (float) MathHelper.clamp(
-                    pitch - Math.toDegrees(Math.atan2(errY, Math.max(horiz, 0.6))) * 0.88,
-                    -89.0, 89.0
-            );
+        }
+        if (Float.isNaN(highPitch)) {
+            return null;
         }
 
-        Angle finalAngle = new Angle(yaw, pitch);
+        float bestPitch = (highPitch + lowPitch) * 0.5F;
+        for (int iter = 0; iter < 14; iter++) {
+            float mid = (highPitch + lowPitch) * 0.5F;
+            double simY = simulateArrowYAtTarget(launch, targetPoint, horiz, yaw, mid, speed);
+            if (Double.isNaN(simY)) {
+                highPitch = mid;
+                continue;
+            }
+            bestPitch = mid;
+            double err = simY - targetPoint.y;
+            if (Math.abs(err) < 0.01) {
+                break;
+            }
+            if (simY >= targetPoint.y) {
+                highPitch = mid;
+            } else {
+                lowPitch = mid;
+            }
+        }
+
+        Angle finalAngle = new Angle(yaw, bestPitch);
         Vec3d vel = finalAngle.toVector().multiply(speed);
         Vec3d pos = launch;
-        for (int tick = 1; tick <= 48; tick++) {
+        for (int tick = 1; tick <= 60; tick++) {
             Vec3d next = pos.add(vel);
             BlockHitResult hit = mc.world.raycast(new RaycastContext(
                     pos, next,
