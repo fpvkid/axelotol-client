@@ -52,6 +52,10 @@ import net.minecraft.item.Items;
 import net.minecraft.network.packet.s2c.play.GameMessageS2CPacket;
 import net.minecraft.screen.GenericContainerScreenHandler;
 import net.minecraft.screen.slot.SlotActionType;
+import net.minecraft.scoreboard.Scoreboard;
+import net.minecraft.scoreboard.ScoreboardDisplaySlot;
+import net.minecraft.scoreboard.ScoreboardEntry;
+import net.minecraft.scoreboard.ScoreboardObjective;
 import net.minecraft.util.Hand;
 import net.minecraft.util.PlayerInput;
 import net.minecraft.util.hit.BlockHitResult;
@@ -83,6 +87,12 @@ public class AutoWarden extends ModuleStructure {
         AT_SPAWN_STASH,
         AT_SPAWN_RETURN,
         AT_SPAWN_WAIT
+    }
+
+    private enum LocationZone {
+        WARDEN_DUNGEON,
+        SPAWN,
+        UNKNOWN
     }
 
     private static final long CHEST_CLICK_GRACE_MS = 2_000L;
@@ -168,8 +178,10 @@ public class AutoWarden extends ModuleStructure {
     private final StopWatch chestStuckTimer = new StopWatch();
     private final StopWatch notifyTimer = new StopWatch();
     private final StopWatch sculkScanTimer = new StopWatch();
+    private final StopWatch zoneScanTimer = new StopWatch();
     private final StopWatch typingTimer = new StopWatch();
     private final Random random = new Random();
+    private LocationZone cachedZone = LocationZone.UNKNOWN;
     private String typingCommand;
     private int typingIndex;
     private long nextTypeDelayMs;
@@ -464,6 +476,9 @@ public class AutoWarden extends ModuleStructure {
             return;
         }
 
+        // Синхронизация фазы с реальной локацией (спавн / данж Вардена)
+        syncLocationPhase(now);
+
         // 1. Завершение активного питья/еды
         if (drinkingInvis || eatingFood) {
             if (!mc.player.isUsingItem() && actionTimer.finished(250L)) {
@@ -518,7 +533,7 @@ public class AutoWarden extends ModuleStructure {
 
         // 5. Ожидание 7с телепорта на спавн (без получения урона от игроков)
         if (phase == BotPhase.LEAVING_WAIT_TP) {
-            if (hasTeleported()) {
+            if (hasTeleported() || detectLocationZone() == LocationZone.SPAWN) {
                 onArrivedAtSpawn();
                 return;
             }
@@ -625,7 +640,7 @@ public class AutoWarden extends ModuleStructure {
 
         // 9. Возврат со спавна по заданной команде
         if (phase == BotPhase.AT_SPAWN_RETURN) {
-            if (hasTeleported()) {
+            if (hasTeleported() || detectLocationZone() == LocationZone.WARDEN_DUNGEON) {
                 phase = BotPhase.LOOTING;
                 lootedChests.clear();
                 ignoredChests.clear();
@@ -714,6 +729,107 @@ public class AutoWarden extends ModuleStructure {
         return tpOriginPos != null && mc.player.getEntityPos().squaredDistanceTo(tpOriginPos) > 1600.0;
     }
 
+    private void syncLocationPhase(long now) {
+        LocationZone zone = detectLocationZone();
+        if (zone == LocationZone.SPAWN && (phase == BotPhase.LOOTING || phase == BotPhase.COOLDOWN_RETREAT)) {
+            onArrivedAtSpawn();
+        } else if (zone == LocationZone.WARDEN_DUNGEON
+                && (phase == BotPhase.AT_SPAWN_STASH || phase == BotPhase.AT_SPAWN_WAIT || phase == BotPhase.AT_SPAWN_RETURN)) {
+            phase = BotPhase.LOOTING;
+            stashTarget = null;
+            Chat.info("AutoWarden: обнаружен данж Вардена, начинаю лут.");
+        }
+    }
+
+    private LocationZone detectLocationZone() {
+        if (mc.player == null || mc.world == null) return LocationZone.UNKNOWN;
+        if (!zoneScanTimer.finished(400L)) {
+            return cachedZone;
+        }
+        zoneScanTimer.reset();
+
+        Scoreboard scoreboard = mc.world.getScoreboard();
+        ScoreboardObjective sidebar = scoreboard.getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR);
+        if (sidebar != null) {
+            String title = sidebar.getDisplayName().getString().toLowerCase(Locale.ROOT);
+            if (title.contains("спавн") || title.contains("spawn")) {
+                cachedZone = LocationZone.SPAWN;
+                return cachedZone;
+            }
+            for (ScoreboardEntry entry : scoreboard.getScoreboardEntries(sidebar)) {
+                String line = (entry.name() != null ? entry.name().getString() : entry.owner()).toLowerCase(Locale.ROOT);
+                if (line.contains("спавн") || line.contains("spawn")) {
+                    cachedZone = LocationZone.SPAWN;
+                    return cachedZone;
+                }
+                if (line.contains("варден") || line.contains("warden") || line.contains("древн")) {
+                    cachedZone = LocationZone.WARDEN_DUNGEON;
+                    return cachedZone;
+                }
+            }
+        }
+
+        if (!mc.world.getEntitiesByClass(WardenEntity.class, mc.player.getBoundingBox().expand(96), e -> e.isAlive()).isEmpty()) {
+            cachedZone = LocationZone.WARDEN_DUNGEON;
+            return cachedZone;
+        }
+
+        BlockPos origin = mc.player.getBlockPos();
+        int ox = origin.getX();
+        int oy = origin.getY();
+        int oz = origin.getZ();
+        int minY = Math.max(mc.world.getBottomY(), oy - 12);
+        int maxY = Math.min(mc.world.getTopYInclusive(), oy + 12);
+        int minCx = (ox - 24) >> 4;
+        int maxCx = (ox + 24) >> 4;
+        int minCz = (oz - 24) >> 4;
+        int maxCz = (oz + 24) >> 4;
+        boolean foundSculk = false;
+        boolean foundEnderChest = false;
+        for (int cx = minCx; cx <= maxCx; cx++) {
+            for (int cz = minCz; cz <= maxCz; cz++) {
+                if (!mc.world.getChunkManager().isChunkLoaded(cx, cz)) continue;
+                WorldChunk chunk = mc.world.getChunkManager().getWorldChunk(cx, cz);
+                if (chunk == null) continue;
+                ChunkSection[] sections = chunk.getSectionArray();
+                for (int sIdx = 0; sIdx < sections.length; sIdx++) {
+                    ChunkSection section = sections[sIdx];
+                    if (section.isEmpty()) continue;
+                    int sectionY = ChunkSectionPos.getBlockCoord(chunk.sectionIndexToCoord(sIdx));
+                    if (sectionY > maxY || sectionY + 15 < minY) continue;
+                    if (!foundSculk && section.hasAny(s -> isWardenDungeonBlock(s.getBlock()))) {
+                        foundSculk = true;
+                    }
+                    if (!foundEnderChest && section.hasAny(s -> s.isOf(Blocks.ENDER_CHEST))) {
+                        foundEnderChest = true;
+                    }
+                    if (foundSculk) break;
+                }
+                if (foundSculk) break;
+            }
+            if (foundSculk) break;
+        }
+
+        if (foundSculk) {
+            cachedZone = LocationZone.WARDEN_DUNGEON;
+        } else if (foundEnderChest) {
+            cachedZone = LocationZone.SPAWN;
+        } else {
+            cachedZone = LocationZone.UNKNOWN;
+        }
+        return cachedZone;
+    }
+
+    private static boolean isWardenDungeonBlock(Block b) {
+        return b == Blocks.SCULK
+                || b == Blocks.SCULK_VEIN
+                || b == Blocks.SCULK_CATALYST
+                || b == Blocks.SCULK_SHRIEKER
+                || b == Blocks.SCULK_SENSOR
+                || b == Blocks.CALIBRATED_SCULK_SENSOR
+                || b == Blocks.REINFORCED_DEEPSLATE;
+    }
+
     private void onArrivedAtSpawn() {
         lootedChests.clear();
         ignoredChests.clear();
@@ -723,10 +839,14 @@ public class AutoWarden extends ModuleStructure {
         typingCommand = null;
         typingOnComplete = null;
         movement.halt();
-        if ("Сложить в Эндер-сундук".equals(spawnAction.getSelected()) && hasAnyStashableLoot()) {
-            phase = BotPhase.AT_SPAWN_STASH;
-            openedStashChest = false;
-            Chat.info("AutoWarden: на спавне, иду к Эндер-сундуку.");
+        if ("Сложить в Эндер-сундук".equals(spawnAction.getSelected())) {
+            if (hasAnyStashableLoot()) {
+                phase = BotPhase.AT_SPAWN_STASH;
+                openedStashChest = false;
+                Chat.info("AutoWarden: на спавне, иду к Эндер-сундуку.");
+            } else {
+                startReturnFromSpawn(System.currentTimeMillis());
+            }
         } else {
             phase = BotPhase.AT_SPAWN_WAIT;
             Chat.info("AutoWarden: в безопасности на спавне, жду.");
