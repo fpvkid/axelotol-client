@@ -162,6 +162,8 @@ public class AutoWarden extends ModuleStructure {
     private boolean pendingSplashInvis;
     private boolean eatingFood;
     private int savedSlot = -1;
+    private int lastContainerSyncId = -1;
+    private int lastClickedSlot = -1;
     private long nextDelayMs = 140L;
 
     private long chestCooldownUntil;
@@ -209,6 +211,8 @@ public class AutoWarden extends ModuleStructure {
         openedStashChest = false;
         pendingSplashInvis = false;
         chestCooldownUntil = 0L;
+        lastContainerSyncId = -1;
+        lastClickedSlot = -1;
         leaveSentAt = 0L;
         returnSentAt = 0L;
         tpOriginPos = null;
@@ -508,33 +512,47 @@ public class AutoWarden extends ModuleStructure {
                 // Страховочное окно на приход BossBar PvP-режима после открытия сундука
                 chestCooldownUntil = Math.max(chestCooldownUntil, now + CHEST_CLICK_GRACE_MS);
             }
+            if (handler.syncId != lastContainerSyncId) {
+                lastContainerSyncId = handler.syncId;
+                lastClickedSlot = -1;
+                actionTimer.reset();
+                // Человеческая задержка реакции на только что открытый сундук (240–390 мс)
+                nextDelayMs = 240L + random.nextInt(155);
+                return;
+            }
+            if (!PveBypass.isMovementCleanForInv()) {
+                movement.halt();
+                return;
+            }
             if (!actionTimer.finished(nextDelayMs)) return;
             int containerSlots = handler.getRows() * 9;
 
             if (phase == BotPhase.AT_SPAWN_STASH) {
                 openedStashChest = true;
-                for (int i = containerSlots; i < handler.slots.size(); i++) {
-                    ItemStack stack = handler.getSlot(i).getStack();
-                    if (stack.isEmpty() || !shouldStash(stack)) continue;
-                    mc.interactionManager.clickSlot(handler.syncId, i, 0, SlotActionType.QUICK_MOVE, mc.player);
+                int slot = pickNextChestSlot(handler, containerSlots, handler.slots.size(), true);
+                if (slot != -1) {
+                    mc.interactionManager.clickSlot(handler.syncId, slot, 0, SlotActionType.QUICK_MOVE, mc.player);
                     actionTimer.reset();
-                    nextDelayMs = nextHumanDelay(profile);
+                    nextDelayMs = nextLootClickDelayMs(lastClickedSlot, slot, profile);
+                    lastClickedSlot = slot;
                     return;
                 }
                 mc.player.closeHandledScreen();
+                lastContainerSyncId = -1;
+                lastClickedSlot = -1;
                 stashTarget = null;
                 actionTimer.reset();
-                nextDelayMs = nextHumanDelay(profile) + 120L;
+                nextDelayMs = nextHumanDelay(profile) + 160L;
                 startReturnFromSpawn(now);
                 return;
             }
 
-            for (int i = 0; i < containerSlots; i++) {
-                ItemStack stack = handler.getSlot(i).getStack();
-                if (stack.isEmpty() || !shouldTake(stack)) continue;
-                mc.interactionManager.clickSlot(handler.syncId, i, 0, SlotActionType.QUICK_MOVE, mc.player);
+            int slot = pickNextChestSlot(handler, 0, containerSlots, false);
+            if (slot != -1) {
+                mc.interactionManager.clickSlot(handler.syncId, slot, 0, SlotActionType.QUICK_MOVE, mc.player);
                 actionTimer.reset();
-                nextDelayMs = nextHumanDelay(profile);
+                nextDelayMs = nextLootClickDelayMs(lastClickedSlot, slot, profile);
+                lastClickedSlot = slot;
                 return;
             }
 
@@ -543,10 +561,14 @@ public class AutoWarden extends ModuleStructure {
                 chestTarget = null;
             }
             mc.player.closeHandledScreen();
+            lastContainerSyncId = -1;
+            lastClickedSlot = -1;
             actionTimer.reset();
-            nextDelayMs = nextHumanDelay(profile) + 90L;
+            nextDelayMs = nextHumanDelay(profile) + 150L;
             return;
         }
+        lastContainerSyncId = -1;
+        lastClickedSlot = -1;
 
         // 8. Складывание в физический Эндер-сундук на спавне
         if (phase == BotPhase.AT_SPAWN_STASH) {
@@ -1247,6 +1269,46 @@ public class AutoWarden extends ModuleStructure {
             }
         }
         return false;
+    }
+
+    private int pickNextChestSlot(GenericContainerScreenHandler handler, int start, int end, boolean stash) {
+        int bestSlot = -1;
+        double bestScore = Double.MAX_VALUE;
+        for (int i = start; i < end; i++) {
+            ItemStack stack = handler.getSlot(i).getStack();
+            if (stack.isEmpty()) continue;
+            if (stash ? !shouldStash(stack) : !shouldTake(stack)) continue;
+
+            double score;
+            if (lastClickedSlot < 0) {
+                // Первый клик не всегда по самому 0-му слоту: приоритет ценным предметам + небольшой разброс
+                score = (!stash && isRichLoot(stack) ? -6.0 : 0.0) + random.nextDouble() * 5.0;
+            } else {
+                int prevCol = lastClickedSlot % 9;
+                int prevRow = lastClickedSlot / 9;
+                int col = i % 9;
+                int row = i / 9;
+                double dist = Math.hypot(col - prevCol, row - prevRow);
+                score = dist + random.nextDouble() * 1.4;
+            }
+            if (score < bestScore) {
+                bestScore = score;
+                bestSlot = i;
+            }
+        }
+        return bestSlot;
+    }
+
+    private long nextLootClickDelayMs(int fromSlot, int toSlot, PveBypass.Profile profile) {
+        double dist = 1.5;
+        if (fromSlot >= 0 && toSlot >= 0) {
+            dist = Math.hypot((toSlot % 9) - (fromSlot % 9), (toSlot / 9) - (fromSlot / 9));
+        }
+        double gauss = MathHelper.clamp(0.5 + random.nextGaussian() * 0.22, 0.0, 1.0);
+        long base = Math.max(profile.minDelayMs + 30L, 145L) + Math.round(gauss * 95.0);
+        long travel = Math.round(dist * (14.0 + random.nextDouble() * 9.0));
+        long microPause = random.nextInt(10) == 0 ? 80L + random.nextInt(90) : 0L;
+        return base + travel + microPause;
     }
 
     private long nextHumanDelay(PveBypass.Profile profile) {
