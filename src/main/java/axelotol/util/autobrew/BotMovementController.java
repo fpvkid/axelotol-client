@@ -44,9 +44,14 @@ public class BotMovementController implements IMinecraft {
     private boolean jumpQueued;
     private boolean sneakRequested;
     private int sidestepAttempts;
+    private boolean completePath;
 
     public boolean isActive() {
         return active;
+    }
+
+    public boolean isCompletePath() {
+        return completePath;
     }
 
     public BlockPos getDestination() {
@@ -85,7 +90,9 @@ public class BotMovementController implements IMinecraft {
         stuckTimer.reset();
 
         path.clear();
-        path.addAll(smooth(AStarPathfinder.findPath(mc.player.getBlockPos(), target)));
+        AStarPathfinder.SearchResult result = AStarPathfinder.search(mc.player.getBlockPos(), target, 12000);
+        path.addAll(smooth(result.path));
+        completePath = result.complete;
         active = true;
 
         if (path.isEmpty()) {

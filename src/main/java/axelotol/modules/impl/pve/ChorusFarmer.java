@@ -33,9 +33,11 @@ import net.minecraft.block.ChorusFlowerBlock;
 import net.minecraft.client.gui.screen.ingame.GenericContainerScreen;
 import net.minecraft.entity.ItemEntity;
 import net.minecraft.item.AxeItem;
+import net.minecraft.item.BowItem;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
+import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
 import net.minecraft.screen.GenericContainerScreenHandler;
 import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.util.Hand;
@@ -255,8 +257,8 @@ public class ChorusFarmer extends ModuleStructure {
     private static final long ROLLBACK_WINDOW_MS = 2500L;
     private static final long DROP_STUCK_MS = 2000L;
     private static final long DROP_IGNORE_MS = 18_000L;
-    private static final int SCAN_MIN_DY = -4;
-    private static final int SCAN_MAX_DY = 18;
+    private static final int SCAN_MIN_DY = -6;
+    private static final int SCAN_MAX_DY = 26;
     private static final int MAX_AIM_LOSS_TICKS = 3;
     private static final double STAND_ARRIVAL_RADIUS = 0.85;
     private static final double DROP_ARRIVAL_RADIUS = 0.55;
@@ -280,11 +282,11 @@ public class ChorusFarmer extends ModuleStructure {
 
     public final SliderSettings radius = new SliderSettings("Радиус", "Радиус поиска хоруса, эндерняка, сундуков и дропа")
             .range(4, 200)
-            .setValue(14);
+            .setValue(48);
 
     public final SliderSettings bowRange = new SliderSettings("Дистанция лука", "Максимальная дистанция стрельбы по цветам хоруса")
-            .range(4, 20)
-            .setValue(14);
+            .range(4, 24)
+            .setValue(18);
 
     public final BooleanSetting pickupDrops = new BooleanSetting("Подбирать дроп", "Подбирать выпавшие цветы и плоды хоруса")
             .setValue(true);
@@ -368,6 +370,7 @@ public class ChorusFarmer extends ModuleStructure {
     private BlockPos cachedShotTarget;
     private Vec3d cachedShotEye;
     private int cachedShotDrawTicks;
+    private long cachedShotAtMs;
     private ShotSolution cachedShotSolution;
 
     private long nextDelayMs = 100L;
@@ -410,7 +413,7 @@ public class ChorusFarmer extends ModuleStructure {
     public void deactivate() {
         movement.halt();
         stopBreaking();
-        releaseUse();
+        cancelBowUse();
         clearAllTargets();
         ignoredUntil.clear();
         meleeUnreachableUntil.clear();
@@ -447,9 +450,7 @@ public class ChorusFarmer extends ModuleStructure {
         aimLossTicks = 0;
         pendingInvSwap = false;
         isBreaking = false;
-        cachedShotTarget = null;
-        cachedShotEye = null;
-        cachedShotSolution = null;
+        invalidateShotCache();
         clearAimPoint();
         cameraState.reset();
     }
@@ -473,17 +474,48 @@ public class ChorusFarmer extends ModuleStructure {
         }
     }
 
-    private void releaseUse() {
-        if (holdingUse) {
-            holdingUse = false;
-            if (mc.options != null) {
-                mc.options.useKey.setPressed(false);
-            }
-            if (mc.player != null && mc.player.isUsingItem() && mc.interactionManager != null) {
+    private void invalidateShotCache() {
+        cachedShotTarget = null;
+        cachedShotEye = null;
+        cachedShotAtMs = 0L;
+        cachedShotSolution = null;
+    }
+
+    private void cancelBowUse() {
+        if (mc.options != null) {
+            mc.options.useKey.setPressed(false);
+        }
+        if (holdingUse && mc.player != null && mc.player.isUsingItem()) {
+            // Switch off the bow slot before clearing active use so Minecraft never fires an arrow on cancel
+            if (mc.player.getActiveItem().getItem() instanceof BowItem) {
+                int cur = mc.player.getInventory().getSelectedSlot();
+                int cancelSlot = findNonBowHotbarSlot(cur);
+                if (cancelSlot != cur) {
+                    mc.player.getInventory().setSelectedSlot(cancelSlot);
+                    if (mc.getNetworkHandler() != null) {
+                        mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(cancelSlot));
+                    }
+                    mc.player.clearActiveItem();
+                } else if (mc.interactionManager != null) {
+                    mc.interactionManager.stopUsingItem(mc.player);
+                }
+            } else if (mc.interactionManager != null) {
                 mc.interactionManager.stopUsingItem(mc.player);
             }
         }
+        holdingUse = false;
         bowDrawTicks = 0;
+    }
+
+    private int findNonBowHotbarSlot(int currentSlot) {
+        if (mc.player == null) return currentSlot;
+        for (int i = 0; i < 9; i++) {
+            if (i == currentSlot) continue;
+            if (!(mc.player.getInventory().getStack(i).getItem() instanceof BowItem)) {
+                return i;
+            }
+        }
+        return (currentSlot + 1) % 9;
     }
 
     private void resetBreakNavigation() {
@@ -497,7 +529,7 @@ public class ChorusFarmer extends ModuleStructure {
     private boolean isPlayerStopped() {
         if (mc.player == null) return true;
         Vec3d vel = mc.player.getVelocity();
-        return (vel.x * vel.x + vel.z * vel.z) < 0.0025;
+        return (vel.x * vel.x + vel.z * vel.z) < 0.0004;
     }
 
     @EventHandler
@@ -634,14 +666,23 @@ public class ChorusFarmer extends ModuleStructure {
             Vec3d spot = findBlockVisibleSpot(breakTarget, mc.player.getEyePos(), reach, false);
             updateBlockAim(breakTarget, spot, AimMode.BREAK, profile, reach);
         } else if (shootTarget != null) {
-            if (currentShotSolution != null) {
+            if (mc.world.getBlockState(shootTarget).getBlock() != Blocks.CHORUS_FLOWER) {
+                currentShotSolution = null;
+                clearAimPoint();
+                releaseRotation();
+            } else if (currentShotSolution != null) {
                 aimBlock = shootTarget.toImmutable();
                 aimMode = AimMode.SHOOT;
                 aimEntity = null;
                 aimPointFallback = false;
-                aimPoint = currentShotSolution.aimPoint;
+                double rayDist = Math.max(4.0, mc.player.getEyePos().distanceTo(Vec3d.ofCenter(shootTarget)));
+                aimPoint = mc.player.getEyePos().add(currentShotSolution.angle.toVector().multiply(rayDist));
                 aimHint = PveBypass.AimHint.PRECISION;
-                applyRotation(profile, aimBlock);
+                if (silent.isValue()) {
+                    PveBypass.rotateTo(currentShotSolution.angle, aimBlock, aimHint, profile, this);
+                } else {
+                    releaseRotation();
+                }
             } else {
                 updateWalkLook(AimMode.SHOOT, profile, shootStandTarget != null ? shootStandTarget : shootTarget);
             }
@@ -767,7 +808,7 @@ public class ChorusFarmer extends ModuleStructure {
         // 0. Открытый сундук
         if (mc.currentScreen instanceof GenericContainerScreen && mc.player.currentScreenHandler instanceof GenericContainerScreenHandler handler) {
             stopBreaking();
-            releaseUse();
+            cancelBowUse();
             movement.halt();
             if (!actionTimer.finished(nextDelayMs)) return;
 
@@ -797,14 +838,14 @@ public class ChorusFarmer extends ModuleStructure {
 
         if (mc.currentScreen != null || (mc.player.isUsingItem() && !holdingUse)) {
             stopBreaking();
-            releaseUse();
+            cancelBowUse();
             return;
         }
 
         // 0.5 Поход к сундуку
         if (chestTarget != null) {
             stopBreaking();
-            releaseUse();
+            cancelBowUse();
             clearDropTarget();
             shootTarget = null;
             breakTarget = null;
@@ -881,20 +922,22 @@ public class ChorusFarmer extends ModuleStructure {
             if (mc.world.getBlockState(shootTarget).getBlock() != Blocks.CHORUS_FLOWER
                     || ignoredUntil.containsKey(shootTarget)
                     || shotPendingUntil.containsKey(shootTarget)) {
-                releaseUse();
+                cancelBowUse();
                 shootTarget = null;
                 shootStandTarget = null;
                 currentShotSolution = null;
+                invalidateShotCache();
                 movement.halt();
                 treeScanTimer.setMs(TREE_SCAN_INTERVAL_MS);
             } else if (!meleeUnreachableUntil.containsKey(shootTarget)
                     && findBlockVisibleSpot(shootTarget, mc.player.getEyePos(), reach, false) != null) {
                 // Если до цветка уже достаём топором — переключаемся с лука на топор
-                releaseUse();
+                cancelBowUse();
                 breakTarget = shootTarget;
                 shootTarget = null;
                 shootStandTarget = null;
                 currentShotSolution = null;
+                invalidateShotCache();
                 resetBreakNavigation();
                 breakStuckTimer.reset();
                 movement.halt();
@@ -946,7 +989,7 @@ public class ChorusFarmer extends ModuleStructure {
 
         // 1. РУБКА ТОПОРОМ (доступный цветок хоруса ИЛИ корень куста без цветов)
         if (breakTarget != null) {
-            releaseUse();
+            cancelBowUse();
             clearDropTarget();
             placeSoilTarget = null;
 
@@ -1069,10 +1112,11 @@ public class ChorusFarmer extends ModuleStructure {
             placeSoilTarget = null;
 
             if (mc.world.getBlockState(shootTarget).getBlock() != Blocks.CHORUS_FLOWER) {
-                releaseUse();
+                cancelBowUse();
                 shootTarget = null;
                 shootStandTarget = null;
                 currentShotSolution = null;
+                invalidateShotCache();
                 confirmedShootTarget = null;
                 confirmedShootTicks = 0;
                 movement.halt();
@@ -1086,51 +1130,57 @@ public class ChorusFarmer extends ModuleStructure {
             } else {
                 confirmedShootTicks++;
             }
-            if (confirmedShootTicks < 2) {
-                movement.halt();
-                return;
-            }
 
             if (!hasItemAnywhere(Items.BOW)) {
-                releaseUse();
+                cancelBowUse();
                 shootTarget = null;
                 currentShotSolution = null;
+                invalidateShotCache();
                 if (tryStartToolRestock(Items.BOW, rad)) return;
                 warnMissing("лука");
                 return;
             }
             if (!hasArrowAnywhere()) {
-                releaseUse();
+                cancelBowUse();
                 shootTarget = null;
                 currentShotSolution = null;
+                invalidateShotCache();
                 if (tryStartChestRestock(Items.ARROW, rad)) return;
                 warnMissing("стрел");
                 return;
             }
 
             if (shootStuckTimer.finished(6000L)) {
-                releaseUse();
+                cancelBowUse();
                 ignoredUntil.put(shootTarget, now + UNREACHABLE_IGNORE_MS);
                 shootTarget = null;
                 shootStandTarget = null;
                 currentShotSolution = null;
+                invalidateShotCache();
                 movement.halt();
                 return;
             }
 
-            ShotSolution solution = solveBowShotCached(mc.player.getEyePos(), shootTarget, targetDrawTicks, maxBowDist);
+            int activeDrawTicks = holdingUse && mc.player.isUsingItem()
+                    ? MathHelper.clamp(Math.max(targetDrawTicks, mc.player.getItemUseTime()), targetDrawTicks, 20)
+                    : targetDrawTicks;
+            ShotSolution solution = solveBowShotCached(mc.player.getEyePos(), shootTarget, activeDrawTicks, maxBowDist, now);
             if (solution != null) {
                 currentShotSolution = solution;
                 shootStandTarget = null;
                 movement.halt();
 
+                if (confirmedShootTicks < 2) {
+                    return;
+                }
+
                 if (!isPlayerStopped()) {
-                    releaseUse();
+                    cancelBowUse();
                     return;
                 }
 
                 if (!selectItemSafe(Items.BOW, profile, cfg)) {
-                    releaseUse();
+                    cancelBowUse();
                     return;
                 }
                 pendingInvSwap = false;
@@ -1141,7 +1191,7 @@ public class ChorusFarmer extends ModuleStructure {
 
                 if (!holdingUse) {
                     double angleGap = AngleConnection.computeRotationDifference(activeAngle(), solution.angle);
-                    if (angleGap <= 32.0) {
+                    if (angleGap <= 10.0) {
                         mc.options.useKey.setPressed(true);
                         holdingUse = true;
                         mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
@@ -1159,13 +1209,15 @@ public class ChorusFarmer extends ModuleStructure {
                 }
 
                 bowDrawTicks++;
-                if (bowDrawTicks >= targetDrawTicks && isShotAimReady(solution, cfg)) {
+                int usedTicks = Math.max(bowDrawTicks, mc.player.getItemUseTime());
+                if (usedTicks >= targetDrawTicks && isShotAimReady(solution, cfg)) {
                     if (shootTarget == null
                             || mc.world.getBlockState(shootTarget).getBlock() != Blocks.CHORUS_FLOWER) {
-                        releaseUse();
+                        cancelBowUse();
                         shootTarget = null;
                         shootStandTarget = null;
                         currentShotSolution = null;
+                        invalidateShotCache();
                         confirmedShootTarget = null;
                         confirmedShootTicks = 0;
                         movement.halt();
@@ -1175,7 +1227,7 @@ public class ChorusFarmer extends ModuleStructure {
                     mc.options.useKey.setPressed(false);
                     holdingUse = false;
                     mc.interactionManager.stopUsingItem(mc.player);
-                    long flightMs = solution.flightTicks * 55L + 450L;
+                    long flightMs = Math.min(1400L, solution.flightTicks * 52L + 320L);
                     shotPendingUntil.put(shootTarget.toImmutable(), now + flightMs);
                     bowCooldownTimer.reset();
                     nextShotCooldownMs = cfg.nextShotCooldownMs(random);
@@ -1183,16 +1235,18 @@ public class ChorusFarmer extends ModuleStructure {
                     shootTarget = null;
                     shootStandTarget = null;
                     currentShotSolution = null;
+                    invalidateShotCache();
                     treeScanTimer.setMs(TREE_SCAN_INTERVAL_MS);
-                } else if (bowDrawTicks > targetDrawTicks + 35) {
-                    releaseUse();
+                } else if (bowDrawTicks > targetDrawTicks + 25) {
+                    cancelBowUse();
                     ignoredUntil.put(shootTarget, now + 10_000L);
                     shootTarget = null;
                     currentShotSolution = null;
+                    invalidateShotCache();
                 }
             } else {
                 pendingInvSwap = false;
-                releaseUse();
+                cancelBowUse();
                 currentShotSolution = null;
 
                 if (shootStandTarget == null || isAlreadyAtStand(shootStandTarget)) {
@@ -1223,10 +1277,18 @@ public class ChorusFarmer extends ModuleStructure {
                     shootStuckTimer.reset();
                 } else if (moveResult == MoveResult.ARRIVED) {
                     movement.halt();
-                    if (!isAlreadyAtStand(shootStandTarget) && !navigateToward(shootStandTarget)) {
+                    if (solveBowShotCached(mc.player.getEyePos(), shootTarget, targetDrawTicks, maxBowDist, now) != null) {
                         shootStandTarget = null;
-                    } else if (isAlreadyAtStand(shootStandTarget)
-                            && solveBowShotCached(mc.player.getEyePos(), shootTarget, targetDrawTicks, maxBowDist) == null) {
+                        shootStuckTimer.reset();
+                        return;
+                    }
+                    if (!isAlreadyAtStand(shootStandTarget)) {
+                        if (navigateToward(shootStandTarget)) {
+                            shootStuckTimer.reset();
+                            return;
+                        }
+                        shootStandTarget = null;
+                    } else {
                         ignoredUntil.put(shootTarget, now + 15_000L);
                         shootTarget = null;
                         shootStandTarget = null;
@@ -1241,7 +1303,7 @@ public class ChorusFarmer extends ModuleStructure {
             return;
         }
 
-        releaseUse();
+        cancelBowUse();
 
         // Ждём прилёта выпущенной стрелы перед подбором/посадкой
         if (!shotPendingUntil.isEmpty()) {
@@ -1346,7 +1408,13 @@ public class ChorusFarmer extends ModuleStructure {
                     return;
                 }
                 MoveResult plantMove = movement.tick(STAND_ARRIVAL_RADIUS);
-                if (plantMove == MoveResult.STUCK || plantMove == MoveResult.UNREACHABLE) {
+                if (plantMove == MoveResult.ARRIVED) {
+                    movement.halt();
+                    if (findTopSpotIfVisible(soil, reach) == null && !navigateToBestStand(soil, flowerPos)) {
+                        ignoredUntil.put(soil, now + 10_000L);
+                        placeSoilTarget = null;
+                    }
+                } else if (plantMove == MoveResult.STUCK || plantMove == MoveResult.UNREACHABLE) {
                     ignoredUntil.put(soil, now + 10_000L);
                     placeSoilTarget = null;
                     movement.halt();
@@ -1503,7 +1571,7 @@ public class ChorusFarmer extends ModuleStructure {
                 if (mc.world.getBlockState(flower).getBlock() != Blocks.CHORUS_FLOWER) continue;
                 if (isRolledBackBlock(flower, now)) continue;
                 // Быстрый вертикальный отсев заведомо слишком высоких цветков (отдаём их луку)
-                if (flower.getY() > playerY + MathHelper.ceil(reach) + 3) continue;
+                if (flower.getY() > playerY + MathHelper.ceil(reach) + 1) continue;
                 flowers.add(flower);
             }
         }
@@ -1514,16 +1582,16 @@ public class ChorusFarmer extends ModuleStructure {
         // Сначала проверяем цветки, до которых уже достаём топором с места (ограничиваем бюджет raycast)
         int checkedVisible = 0;
         for (BlockPos flower : flowers) {
-            if (checkedVisible++ >= 8) break;
+            if (checkedVisible++ >= 12) break;
             if (findBlockVisibleSpot(flower, eyes, reach, false) != null) {
                 return flower;
             }
         }
 
-        // Затем проверяем ближайшие цветки по всей ферме, к которым можно подойти и срубить топором
+        // Затем проверяем доступные цветки по всей ферме, к которым можно подойти и срубить топором
         int checkedApproach = 0;
         for (BlockPos flower : flowers) {
-            if (checkedApproach++ >= 12) break;
+            if (checkedApproach++ >= 24) break;
             BlockPos blocker = populateBreakStandCandidates(flower, true, reach, now);
             if (blocker != null) {
                 resetBreakNavigation();
@@ -1581,7 +1649,7 @@ public class ChorusFarmer extends ModuleStructure {
         candidates.sort(Comparator.comparingDouble(pos -> eyes.squaredDistanceTo(Vec3d.ofCenter(pos))));
         int checkedRoots = 0;
         for (BlockPos root : candidates) {
-            if (checkedRoots++ >= 12) break;
+            if (checkedRoots++ >= 24) break;
             if (findBlockVisibleSpot(root, eyes, reach, false) != null) {
                 return root;
             }
@@ -1599,11 +1667,12 @@ public class ChorusFarmer extends ModuleStructure {
         return null;
     }
 
-    private ShotSolution solveBowShotCached(Vec3d eyes, BlockPos targetPos, int drawTicks, double maxRange) {
+    private ShotSolution solveBowShotCached(Vec3d eyes, BlockPos targetPos, int drawTicks, double maxRange, long now) {
         if (targetPos.equals(cachedShotTarget)
                 && cachedShotDrawTicks == drawTicks
+                && (now - cachedShotAtMs) <= 120L
                 && cachedShotEye != null
-                && cachedShotEye.squaredDistanceTo(eyes) < 0.0025
+                && cachedShotEye.squaredDistanceTo(eyes) < 0.0004
                 && cachedShotSolution != null) {
             return cachedShotSolution;
         }
@@ -1611,6 +1680,7 @@ public class ChorusFarmer extends ModuleStructure {
         cachedShotTarget = targetPos.toImmutable();
         cachedShotEye = eyes;
         cachedShotDrawTicks = drawTicks;
+        cachedShotAtMs = now;
         cachedShotSolution = solved;
         return solved;
     }
@@ -1729,7 +1799,7 @@ public class ChorusFarmer extends ModuleStructure {
 
     private BlockPos findShootingStand(BlockPos flowerPos, int rad, double maxBowDist) {
         BlockPos playerPos = mc.player.getBlockPos();
-        int searchRad = Math.min(rad, Math.min((int) maxBowDist, 10));
+        int searchRad = Math.min(rad, Math.min((int) maxBowDist, 14));
         List<BlockPos> candidates = new ArrayList<>();
         BlockPos.Mutable mutable = new BlockPos.Mutable();
 
@@ -1737,7 +1807,7 @@ public class ChorusFarmer extends ModuleStructure {
             for (int dz = -searchRad; dz <= searchRad; dz++) {
                 int horizSq = dx * dx + dz * dz;
                 if (horizSq < 4 || horizSq > searchRad * searchRad) continue;
-                for (int dy = -2; dy <= 2; dy++) {
+                for (int dy = -4; dy <= 4; dy++) {
                     mutable.set(flowerPos.getX() + dx, playerPos.getY() + dy, flowerPos.getZ() + dz);
                     if (AStarPathfinder.isStandable(mutable) && !isAlreadyAtStand(mutable)) {
                         candidates.add(mutable.toImmutable());
@@ -1748,9 +1818,25 @@ public class ChorusFarmer extends ModuleStructure {
         if (candidates.isEmpty()) return null;
 
         candidates.sort(Comparator.comparingDouble(pos -> pos.getSquaredDistance(playerPos)));
-        int checked = 0;
+        // Prioritize checking diverse angles around the flower so stems on one side don't exhaust the budget
+        List<BlockPos> ordered = new ArrayList<>(Math.min(candidates.size(), 64));
+        boolean[] sectorSeen = new boolean[8];
+        List<BlockPos> overflow = new ArrayList<>();
         for (BlockPos stand : candidates) {
-            if (++checked > 36) break;
+            double ang = Math.atan2(stand.getZ() - flowerPos.getZ(), stand.getX() - flowerPos.getX());
+            int sector = ((int) Math.floor((ang + Math.PI) / (Math.PI * 0.25))) & 7;
+            if (!sectorSeen[sector]) {
+                sectorSeen[sector] = true;
+                ordered.add(stand);
+            } else {
+                overflow.add(stand);
+            }
+        }
+        ordered.addAll(overflow);
+
+        int checked = 0;
+        for (BlockPos stand : ordered) {
+            if (++checked > 64) break;
             Vec3d standEyes = new Vec3d(stand.getX() + 0.5, stand.getY() + 1.62, stand.getZ() + 0.5);
             if (solveBowShot(standEyes, flowerPos, targetDrawTicks, maxBowDist) != null) {
                 return stand;
@@ -1946,10 +2032,24 @@ public class ChorusFarmer extends ModuleStructure {
 
     private boolean navigateToward(BlockPos dest) {
         if (dest == null || mc.player == null) return false;
-        if (movement.navigateTo(dest) && !movement.getPath().isEmpty()) {
-            return true;
-        }
         double distSq = mc.player.getBlockPos().getSquaredDistance(dest);
+        if (distSq > 484.0) {
+            BlockPos mid = findIntermediateStandToward(dest);
+            if (mid != null && movement.navigateTo(mid) && !movement.getPath().isEmpty()) {
+                return true;
+            }
+        }
+        if (movement.navigateTo(dest) && !movement.getPath().isEmpty()) {
+            if (movement.isCompletePath() || distSq <= 196.0) {
+                return true;
+            }
+            BlockPos mid = findIntermediateStandToward(dest);
+            if (mid != null && movement.navigateTo(mid) && !movement.getPath().isEmpty() && movement.isCompletePath()) {
+                return true;
+            }
+            // Fall back to the original partial path if intermediate probe was also partial
+            return movement.navigateTo(dest) && !movement.getPath().isEmpty();
+        }
         if (distSq > 100.0) {
             BlockPos mid = findIntermediateStandToward(dest);
             if (mid != null && movement.navigateTo(mid) && !movement.getPath().isEmpty()) {
@@ -1966,17 +2066,18 @@ public class ChorusFarmer extends ModuleStructure {
         Vec3d diff = Vec3d.ofCenter(dest).subtract(origin);
         double horiz = Math.hypot(diff.x, diff.z);
         if (horiz < 1.0) return null;
-        double step = Math.min(14.0, Math.max(8.0, horiz * 0.45));
+        double step = Math.min(18.0, Math.max(8.0, horiz * 0.45));
         double nx = diff.x / horiz;
         double nz = diff.z / horiz;
         int baseX = MathHelper.floor(origin.x + nx * step);
         int baseZ = MathHelper.floor(origin.z + nz * step);
         int playerY = mc.player.getBlockPos().getY();
-        for (int dy = 0; dy <= 2; dy++) {
+        for (int dy = 0; dy <= 3; dy++) {
             for (int yOff : (dy == 0 ? new int[]{0} : new int[]{dy, -dy})) {
-                for (int r = 0; r <= 2; r++) {
+                for (int r = 0; r <= 4; r++) {
                     for (int ox = -r; ox <= r; ox++) {
                         for (int oz = -r; oz <= r; oz++) {
+                            if (Math.abs(ox) != r && Math.abs(oz) != r && r > 0) continue;
                             BlockPos probe = new BlockPos(baseX + ox, playerY + yOff, baseZ + oz);
                             if (AStarPathfinder.isStandable(probe)) {
                                 return probe;
@@ -1994,8 +2095,8 @@ public class ChorusFarmer extends ModuleStructure {
         int ox = origin.getX();
         int oy = origin.getY();
         int oz = origin.getZ();
-        int minY = Math.max(mc.world.getBottomY(), oy - 3);
-        int maxY = Math.min(mc.world.getTopYInclusive(), oy + 3);
+        int minY = Math.max(mc.world.getBottomY(), oy + SCAN_MIN_DY);
+        int maxY = Math.min(mc.world.getTopYInclusive(), oy + 6);
         int radSq = rad * rad;
         int chunkRad = (rad + 15) >> 4;
         int centerCx = ox >> 4;
