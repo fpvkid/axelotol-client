@@ -111,13 +111,18 @@ public class AutoWarden extends ModuleStructure {
     public final BooleanSetting autoLeave = new BooleanSetting("Авто-лив", "Отходить при КД и уходить при подходе/атаке врага")
             .setValue(true);
 
+    public final BooleanSetting ignorePlayers = new BooleanSetting("Игнор игроков", "Не обращать внимания и не ливать от других игроков")
+            .setValue(false)
+            .visible(autoLeave::isValue);
+
     public final SelectSetting leaveAction = new SelectSetting("Режим лива", "Куда уходить после спада КД")
             .value("/spawn", "/hub")
             .selected("/spawn");
 
     public final SliderSettings enemyRadius = new SliderSettings("Дистанция врага", "На какой дистанции враг считается опасным")
             .range(6, 40)
-            .setValue(16);
+            .setValue(16)
+            .visible(() -> autoLeave.isValue() && !ignorePlayers.isValue());
 
     public final SliderSettings leaveHp = new SliderSettings("Мин. HP", "Порог HP для срочного отхода и лива")
             .range(4, 14)
@@ -132,7 +137,7 @@ public class AutoWarden extends ModuleStructure {
             .visible(() -> "Сложить в Эндер-сундук".equals(spawnAction.getSelected()));
 
     public final SliderSettings radius = new SliderSettings("Радиус сундуков", "Дистанция поиска сундуков и эндер-сундука")
-            .range(8, 64)
+            .range(8, 256)
             .setValue(48);
 
     public final BooleanSetting autoSneak = new BooleanSetting("Авто-шифт", "Прижимать Shift рядом со скалком и врагами")
@@ -188,7 +193,7 @@ public class AutoWarden extends ModuleStructure {
 
     public AutoWarden() {
         super();
-        settings(bypass, silent, lootMode, reactionSpeed, autoInvis, autoEat, autoLeave, leaveAction, enemyRadius, leaveHp,
+        settings(bypass, silent, lootMode, reactionSpeed, autoInvis, autoEat, autoLeave, ignorePlayers, leaveAction, enemyRadius, leaveHp,
                 spawnAction, returnCommand, radius, autoSneak, wardenReaction, wardenSafeDist, highlight);
     }
 
@@ -651,7 +656,7 @@ public class AutoWarden extends ModuleStructure {
                 return;
             }
             List<BlockPos> stands = AStarPathfinder.resolveStandPositions(chestTarget);
-            movement.navigateTo(stands.isEmpty() ? chestTarget : stands.get(0));
+            navigateLongRange(stands.isEmpty() ? chestTarget : stands.get(0));
         }
 
         // Подход к закрытому сундуку с таймером (ждём 00:00, не кликаем раньше времени)
@@ -753,6 +758,9 @@ public class AutoWarden extends ModuleStructure {
         if (mc.player.getHealth() + mc.player.getAbsorptionAmount() <= leaveHp.getValue()) {
             return "низкое HP";
         }
+        if (ignorePlayers.isValue()) {
+            return null;
+        }
         double approachRad = enemyRadius.getValue();
         PlayerEntity closeEnemy = findNearestEnemy(approachRad);
         if (closeEnemy != null) {
@@ -812,9 +820,15 @@ public class AutoWarden extends ModuleStructure {
             }
         } else {
             MoveResult res = movement.tick(Math.max(1.2, profile.reach - 0.8));
-            if (res == MoveResult.STUCK || res == MoveResult.UNREACHABLE) {
+            if (res == MoveResult.ARRIVED || res == MoveResult.STUCK || res == MoveResult.UNREACHABLE) {
+                if (res == MoveResult.ARRIVED && mc.player.getEyePos().squaredDistanceTo(Vec3d.ofCenter(pos)) > profile.reach * profile.reach) {
+                    List<BlockPos> stands = AStarPathfinder.resolveStandPositions(pos);
+                    if (navigateLongRange(stands.isEmpty() ? pos : stands.get(0))) {
+                        return;
+                    }
+                }
                 List<BlockPos> stands = AStarPathfinder.resolveStandPositions(pos);
-                if (stands.isEmpty() || !movement.navigateTo(stands.get(0))) {
+                if (stands.isEmpty() || !navigateLongRange(stands.get(0))) {
                     movement.halt();
                     if (dungeonChest) {
                         ignoredChests.put(pos, System.currentTimeMillis() + 8_000L);
@@ -823,6 +837,55 @@ public class AutoWarden extends ModuleStructure {
                 }
             }
         }
+    }
+
+    private boolean navigateLongRange(BlockPos dest) {
+        if (dest == null || mc.player == null || mc.world == null) return false;
+        double distSq = mc.player.getBlockPos().getSquaredDistance(dest);
+        if (distSq > 484.0) {
+            BlockPos mid = findIntermediateStand(dest);
+            if (mid != null && movement.navigateTo(mid) && !movement.getPath().isEmpty()) {
+                return true;
+            }
+        }
+        if (movement.navigateTo(dest) && !movement.getPath().isEmpty()) {
+            return true;
+        }
+        if (distSq > 100.0) {
+            BlockPos mid = findIntermediateStand(dest);
+            if (mid != null && movement.navigateTo(mid) && !movement.getPath().isEmpty()) {
+                return true;
+            }
+        }
+        movement.halt();
+        return false;
+    }
+
+    private BlockPos findIntermediateStand(BlockPos dest) {
+        Vec3d origin = mc.player.getEntityPos();
+        Vec3d diff = Vec3d.ofCenter(dest).subtract(origin);
+        double horiz = Math.hypot(diff.x, diff.z);
+        if (horiz < 1.0) return null;
+        double step = Math.min(18.0, Math.max(8.0, horiz * 0.45));
+        int baseX = MathHelper.floor(origin.x + (diff.x / horiz) * step);
+        int baseZ = MathHelper.floor(origin.z + (diff.z / horiz) * step);
+        int py = mc.player.getBlockPos().getY();
+        for (int dy = 0; dy <= 4; dy++) {
+            for (int yOff : (dy == 0 ? new int[]{0} : new int[]{dy, -dy})) {
+                for (int r = 0; r <= 4; r++) {
+                    for (int ox = -r; ox <= r; ox++) {
+                        for (int oz = -r; oz <= r; oz++) {
+                            if (r > 0 && Math.abs(ox) != r && Math.abs(oz) != r) continue;
+                            BlockPos probe = new BlockPos(baseX + ox, py + yOff, baseZ + oz);
+                            if (AStarPathfinder.isStandable(probe)) {
+                                return probe;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     private BlockHitResult raycastBlock(Angle angle, BlockPos pos, double reach) {
