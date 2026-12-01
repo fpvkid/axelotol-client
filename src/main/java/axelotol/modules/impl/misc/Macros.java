@@ -5,12 +5,11 @@ import axelotol.events.impl.TickEvent;
 import axelotol.modules.module.FunctionRegister;
 import axelotol.modules.module.ModuleStructure;
 import axelotol.modules.module.category.ModuleCategory;
-import axelotol.modules.module.setting.implement.BindSetting;
 import axelotol.modules.module.setting.implement.BooleanSetting;
 import axelotol.modules.module.setting.implement.ButtonSetting;
 import axelotol.modules.module.setting.implement.SelectSetting;
-import axelotol.modules.module.setting.implement.TextSetting;
 import axelotol.screens.hud.NotificationCenter;
+import axelotol.screens.menu.MacroCreateScreen;
 import axelotol.util.chat.HumanChatTyper;
 import axelotol.util.repository.macro.Macro;
 import axelotol.util.repository.macro.MacroRepository;
@@ -44,25 +43,10 @@ public class Macros extends ModuleStructure {
             .selected("Средне")
             .visible(letterByLetter::isValue);
 
-    private final TextSetting macroName = new TextSetting(
-            "Название макроса",
-            "Короткое имя макроса (необязательно)"
-    ).setText("");
-
-    private final TextSetting macroText = new TextSetting(
-            "Текст в чат",
-            "Сообщение или /команда, которую напишет макрос"
-    ).setText("");
-
-    private final BindSetting macroKey = new BindSetting(
-            "Клавиша",
-            "Кнопка для срабатывания нового макроса"
-    );
-
-    private final ButtonSetting addMacroBtn = new ButtonSetting(
+    private final ButtonSetting createMacroBtn = new ButtonSetting(
             "Создать макрос",
-            "Сохраняет новый макрос с текстом и клавишей"
-    ).setButtonName("Добавить").setRunnable(this::addMacroFromUi);
+            "Открывает окно создания макроса (текст, название и клавиша)"
+    ).setButtonName("Создать").setRunnable(this::openCreateScreen);
 
     private final SelectSetting savedMacros = new SelectSetting(
             "Мои макросы",
@@ -87,10 +71,7 @@ public class Macros extends ModuleStructure {
         settings(
                 letterByLetter,
                 typeSpeed,
-                macroName,
-                macroText,
-                macroKey,
-                addMacroBtn,
+                createMacroBtn,
                 savedMacros,
                 runMacroBtn,
                 deleteMacroBtn
@@ -117,36 +98,8 @@ public class Macros extends ModuleStructure {
         }
     }
 
-    private void addMacroFromUi() {
-        String text = macroText.getText() == null ? "" : macroText.getText().trim();
-        if (text.isEmpty()) {
-            NotificationCenter.get().warn("Macros: введите текст или команду для макроса", 2500L);
-            return;
-        }
-
-        MacroRepository repo = MacroRepository.getInstance();
-        String name = macroName.getText() == null ? "" : macroName.getText().trim();
-        if (name.isEmpty()) {
-            int idx = repo.size() + 1;
-            while (repo.hasMacro("macro_" + idx)) {
-                idx++;
-            }
-            name = "macro_" + idx;
-        }
-
-        if (repo.hasMacro(name)) {
-            repo.deleteMacro(name);
-        }
-
-        int key = macroKey.getKey();
-        repo.addMacroAndSave(name, text, key);
-        macroName.setText("");
-        macroText.setText("");
-        macroKey.setKey(GLFW.GLFW_KEY_UNKNOWN);
-        refreshMacroList(true);
-
-        String keyLabel = key == GLFW.GLFW_KEY_UNKNOWN ? "без клавиши" : KeyHelper.getKeyName(key).toLowerCase();
-        NotificationCenter.get().success("Macros: добавлен \"" + name + "\" [" + keyLabel + "]", 3000L);
+    private void openCreateScreen() {
+        mc.execute(() -> mc.setScreen(new MacroCreateScreen(mc.currentScreen, () -> refreshMacroList(true))));
     }
 
     private void runSelectedMacro() {
