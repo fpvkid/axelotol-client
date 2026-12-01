@@ -58,6 +58,8 @@ import java.util.regex.Pattern;
 public class WardenESP extends ModuleStructure {
 
     private static final Pattern TIMER_MM_SS = Pattern.compile("(\\d{1,2}):(\\d{2})");
+    private static final Pattern TIMER_MIN_SEC = Pattern.compile("(\\d+)\\s*(?:м|мин|m)\\s*(\\d+)\\s*(?:с|сек|s)");
+    private static final Pattern TIMER_MINS = Pattern.compile("(\\d+)\\s*(?:м|мин|m)\\b");
     private static final Pattern TIMER_SECS = Pattern.compile("(\\d+)\\s*(?:с|сек|s)\\b");
     private static final ItemStack CHEST_ICON = new ItemStack(Items.CHEST);
 
@@ -131,6 +133,7 @@ public class WardenESP extends ModuleStructure {
 
     private final List<ChestEntry> foundChests = new ArrayList<>();
     private final Map<BlockPos, Integer> maxTimerSeen = new HashMap<>();
+    private final Map<BlockPos, Long> chestUnlockAt = new HashMap<>();
     private final StopWatch scanTimer = new StopWatch();
 
     public WardenESP() {
@@ -147,12 +150,14 @@ public class WardenESP extends ModuleStructure {
     public void deactivate() {
         foundChests.clear();
         maxTimerSeen.clear();
+        chestUnlockAt.clear();
     }
 
     @EventHandler
     public void onWorldLoad(WorldLoadEvent event) {
         foundChests.clear();
         maxTimerSeen.clear();
+        chestUnlockAt.clear();
     }
 
     @EventHandler
@@ -214,11 +219,18 @@ public class WardenESP extends ModuleStructure {
                                 if ((timer == null || timer.isEmpty()) && !center.equals(Vec3d.ofCenter(pos))) {
                                     timer = findTimerAbove(BlockPos.ofFloored(center));
                                 }
+                                long now = System.currentTimeMillis();
                                 int secs = parseTimerSeconds(timer);
                                 if (secs > 0) {
                                     maxTimerSeen.merge(pos, secs, Math::max);
+                                    chestUnlockAt.put(pos, now + secs * 1000L);
                                 } else if (secs == 0) {
                                     maxTimerSeen.remove(pos);
+                                    chestUnlockAt.put(pos, now);
+                                } else if (chestUnlockAt.containsKey(pos)) {
+                                    long remMs = chestUnlockAt.get(pos) - now;
+                                    secs = remMs <= 0L ? 0 : (int) ((remMs + 999L) / 1000L);
+                                    timer = formatTimer(secs);
                                 }
                                 foundChests.add(new ChestEntry(pos, center, timer, secs));
                             }
@@ -251,6 +263,13 @@ public class WardenESP extends ModuleStructure {
         return parseTimerSeconds(findTimerAbove(chestPos));
     }
 
+    private static String formatTimer(int secs) {
+        if (secs <= 0) return "Открыт";
+        int mins = secs / 60;
+        int rem = secs % 60;
+        return String.format("%02d:%02d", mins, rem);
+    }
+
     private static int parseTimerSeconds(String timer) {
         if (timer == null) return -1;
         String lower = timer.toLowerCase();
@@ -263,6 +282,16 @@ public class WardenESP extends ModuleStructure {
             int secs = Integer.parseInt(mmss.group(2));
             return mins * 60 + secs;
         }
+        Matcher minSec = TIMER_MIN_SEC.matcher(lower);
+        if (minSec.find()) {
+            int mins = Integer.parseInt(minSec.group(1));
+            int secs = Integer.parseInt(minSec.group(2));
+            return mins * 60 + secs;
+        }
+        Matcher minsOnly = TIMER_MINS.matcher(lower);
+        if (minsOnly.find()) {
+            return Integer.parseInt(minsOnly.group(1)) * 60;
+        }
         Matcher sec = TIMER_SECS.matcher(lower);
         if (sec.find()) {
             return Integer.parseInt(sec.group(1));
@@ -273,22 +302,30 @@ public class WardenESP extends ModuleStructure {
     public static String findTimerAbove(BlockPos chestPos) {
         if (mc.world == null || chestPos == null) return null;
         Box search = new Box(
-                chestPos.getX() - 2.0, chestPos.getY() - 0.5, chestPos.getZ() - 2.0,
-                chestPos.getX() + 3.0, chestPos.getY() + 6.0, chestPos.getZ() + 3.0
+                chestPos.getX() - 2.2, chestPos.getY() - 0.5, chestPos.getZ() - 2.2,
+                chestPos.getX() + 3.2, chestPos.getY() + 6.0, chestPos.getZ() + 3.2
         );
-        String bestText = null;
-        double bestDist = Double.MAX_VALUE;
+        String bestTimerText = null;
+        double bestTimerDist = Double.MAX_VALUE;
+        String bestAnyText = null;
+        double bestAnyDist = Double.MAX_VALUE;
 
-        for (Entity e : mc.world.getOtherEntities(null, search, ent -> ent instanceof ArmorStandEntity || ent instanceof DisplayEntity.TextDisplayEntity)) {
+        for (Entity e : mc.world.getOtherEntities(null, search,
+                ent -> ent instanceof ArmorStandEntity || ent instanceof DisplayEntity.TextDisplayEntity || ent.hasCustomName())) {
             String text = extractHologramText(e);
             if (text == null || text.isBlank()) continue;
             double d = e.squaredDistanceTo(chestPos.getX() + 0.5, chestPos.getY() + 1.5, chestPos.getZ() + 0.5);
-            if (d < bestDist) {
-                bestDist = d;
-                bestText = text;
+            if (parseTimerSeconds(text) >= 0) {
+                if (d < bestTimerDist) {
+                    bestTimerDist = d;
+                    bestTimerText = text;
+                }
+            } else if (d < bestAnyDist) {
+                bestAnyDist = d;
+                bestAnyText = text;
             }
         }
-        return bestText;
+        return bestTimerText != null ? bestTimerText : bestAnyText;
     }
 
     private static String extractHologramText(Entity e) {
@@ -334,23 +371,35 @@ public class WardenESP extends ModuleStructure {
         float lineH = Fonts.MEDIUM.getHeight(size);
 
         if (chests.isValue()) {
+            long now = System.currentTimeMillis();
             for (ChestEntry entry : foundChests) {
                 Vec3d worldPos = entry.renderCenter.add(0.0, 1.15, 0.0);
                 if (!Projection.isInFrontOfCamera(worldPos)) continue;
                 Vec3d screen = Projection.worldSpaceToScreenSpace(worldPos);
                 if (screen.z <= 0.0 || screen.z >= 1.0) continue;
 
-                boolean hasTimer = entry.timer != null && !entry.timer.isEmpty();
-                boolean ready = hasTimer && (entry.seconds == 0 || isReadyText(entry.timer));
+                int liveSecs = entry.seconds;
+                String liveTimer = entry.timer;
+                Long cachedUnlock = chestUnlockAt.get(entry.pos);
+                if (cachedUnlock != null) {
+                    long remMs = cachedUnlock - now;
+                    liveSecs = remMs <= 0L ? 0 : (int) ((remMs + 999L) / 1000L);
+                    if (liveTimer == null || liveTimer.isEmpty() || liveSecs >= 0) {
+                        liveTimer = formatTimer(liveSecs);
+                    }
+                }
+
+                boolean hasTimer = liveTimer != null && !liveTimer.isEmpty();
+                boolean ready = hasTimer && (liveSecs == 0 || isReadyText(liveTimer));
                 int accent = ready ? readyColor.getColor() : chestColor.getColor();
-                String mainText = !hasTimer ? "Сундук" : (ready ? "Открыт" : entry.timer);
+                String mainText = !hasTimer ? "Сундук" : (ready ? "Открыт" : liveTimer);
                 int dist = (int) Math.round(mc.player.getEyePos().distanceTo(entry.renderCenter));
                 String distText = showDistance.isValue() ? dist + "м" : null;
 
                 float progress = -1.0F;
-                if (showProgressBar.isValue() && hasTimer && entry.seconds >= 0) {
-                    int maxSecs = Math.max(entry.seconds, maxTimerSeen.getOrDefault(entry.pos, Math.max(entry.seconds, 30)));
-                    progress = maxSecs <= 0 ? 1.0F : MathHelper.clamp(1.0F - (entry.seconds / (float) maxSecs), 0.05F, 1.0F);
+                if (showProgressBar.isValue() && hasTimer && liveSecs >= 0) {
+                    int maxSecs = Math.max(liveSecs, maxTimerSeen.getOrDefault(entry.pos, Math.max(liveSecs, 30)));
+                    progress = maxSecs <= 0 ? 1.0F : MathHelper.clamp(1.0F - (liveSecs / (float) maxSecs), 0.05F, 1.0F);
                 }
 
                 drawPlate(context, (float) screen.x, (float) screen.y, mainText, distText,
