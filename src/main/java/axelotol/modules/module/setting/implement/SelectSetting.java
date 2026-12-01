@@ -2,6 +2,7 @@ package axelotol.modules.module.setting.implement;
 
 import axelotol.modules.module.setting.Setting;
 import lombok.Getter;
+import net.minecraft.item.ItemStack;
 
 import java.util.Arrays;
 import java.util.List;
@@ -87,6 +88,28 @@ public class SelectSetting extends Setting {
 
     public Art artOf(String option) {
         return arts.get(option);
+    }
+
+    public record ItemPreview(String title, String subtitle, List<ItemStack> items) {}
+
+    @FunctionalInterface
+    public interface ItemPreviewProvider {
+        ItemPreview previewOf(String option);
+    }
+
+    private ItemPreviewProvider previewProvider;
+
+    public SelectSetting preview(ItemPreviewProvider provider) {
+        this.previewProvider = provider;
+        return this;
+    }
+
+    public boolean hasItemPreview() {
+        return previewProvider != null;
+    }
+
+    public ItemPreview itemPreviewFor(String option) {
+        return previewProvider == null || option == null ? null : previewProvider.previewOf(option);
     }
 
     private final java.util.Map<String, String> aliases = new java.util.HashMap<>();

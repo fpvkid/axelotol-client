@@ -95,7 +95,8 @@ public class AutoWarden extends ModuleStructure {
 
     public final SelectSetting lootMode = new SelectSetting("Лут", "Фильтр предметов под FunTime")
             .value("Богатый", "Средний", "Бедный", "Всё")
-            .selected("Средний");
+            .selected("Средний")
+            .preview(AutoWarden::lootPreviewFor);
 
     public final BooleanSetting autoInvis = new BooleanSetting("Авто-инвиз", "Пить или кидать зелье невидимости")
             .setValue(true);
@@ -958,6 +959,80 @@ public class AutoWarden extends ModuleStructure {
 
         // Бедный: забирает также базовые ресурсы и зелья
         return medium || isPoorLoot(stack);
+    }
+
+    private static SelectSetting.ItemPreview lootPreviewFor(String option) {
+        return switch (option) {
+            case "Богатый" -> new SelectSetting.ItemPreview(
+                    "Лут · Богатый",
+                    "Только топ-дроп: сферы, талисманы, отмычки, элитры, незерит",
+                    List.of(
+                            new ItemStack(Items.ELYTRA),
+                            new ItemStack(Items.ENCHANTED_GOLDEN_APPLE),
+                            new ItemStack(Items.TOTEM_OF_UNDYING),
+                            new ItemStack(Items.PLAYER_HEAD),
+                            new ItemStack(Items.TRIAL_KEY),
+                            new ItemStack(Items.TRIPWIRE_HOOK),
+                            new ItemStack(Items.NETHERITE_INGOT),
+                            new ItemStack(Items.ANCIENT_DEBRIS),
+                            new ItemStack(Items.NETHERITE_UPGRADE_SMITHING_TEMPLATE),
+                            new ItemStack(Items.SILENCE_ARMOR_TRIM_SMITHING_TEMPLATE),
+                            new ItemStack(Items.TRIDENT),
+                            new ItemStack(Items.ECHO_SHARD)
+                    )
+            );
+            case "Средний" -> new SelectSetting.ItemPreview(
+                    "Лут · Средний",
+                    "Богатый + алмазы, изумруды, гэплы, книги, опыт, пёрлы",
+                    List.of(
+                            new ItemStack(Items.ELYTRA),
+                            new ItemStack(Items.ENCHANTED_GOLDEN_APPLE),
+                            new ItemStack(Items.TOTEM_OF_UNDYING),
+                            new ItemStack(Items.PLAYER_HEAD),
+                            new ItemStack(Items.TRIAL_KEY),
+                            new ItemStack(Items.NETHERITE_INGOT),
+                            new ItemStack(Items.GOLDEN_APPLE),
+                            new ItemStack(Items.DIAMOND),
+                            new ItemStack(Items.EMERALD),
+                            new ItemStack(Items.EXPERIENCE_BOTTLE),
+                            new ItemStack(Items.ENDER_PEARL),
+                            new ItemStack(Items.ENCHANTED_BOOK),
+                            new ItemStack(Items.GOLD_INGOT),
+                            new ItemStack(Items.GOLDEN_CARROT),
+                            new ItemStack(Items.SCULK_CATALYST)
+                    )
+            );
+            case "Бедный" -> new SelectSetting.ItemPreview(
+                    "Лут · Бедный",
+                    "Средний + железо, аметист, зелья, стрелы, базовые ресы",
+                    List.of(
+                            new ItemStack(Items.TOTEM_OF_UNDYING),
+                            new ItemStack(Items.DIAMOND),
+                            new ItemStack(Items.GOLDEN_APPLE),
+                            new ItemStack(Items.EXPERIENCE_BOTTLE),
+                            new ItemStack(Items.ENCHANTED_BOOK),
+                            new ItemStack(Items.IRON_INGOT),
+                            new ItemStack(Items.AMETHYST_SHARD),
+                            new ItemStack(Items.COAL),
+                            new ItemStack(Items.POTION),
+                            new ItemStack(Items.SPLASH_POTION),
+                            new ItemStack(Items.ARROW),
+                            new ItemStack(Items.NAME_TAG)
+                    )
+            );
+            default -> new SelectSetting.ItemPreview(
+                    "Лут · Всё",
+                    "Забирает абсолютно все предметы из сундука",
+                    List.of(
+                            new ItemStack(Items.CHEST),
+                            new ItemStack(Items.HOPPER),
+                            new ItemStack(Items.ELYTRA),
+                            new ItemStack(Items.DIAMOND),
+                            new ItemStack(Items.IRON_INGOT),
+                            new ItemStack(Items.BONE)
+                    )
+            );
+        };
     }
 
     private boolean isRichLoot(ItemStack stack) {

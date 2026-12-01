@@ -11,6 +11,7 @@ import axelotol.AxelotolClient;
 import axelotol.modules.impl.render.Hud;
 import axelotol.modules.module.ModuleStructure;
 import axelotol.modules.module.category.ModuleCategory;
+import axelotol.modules.module.setting.implement.SelectSetting;
 import axelotol.screens.clickgui.impl.preview.SettingPreview;
 import axelotol.screens.clickgui.impl.preview.SettingPreviews;
 import axelotol.screens.clickgui.impl.v2.CategoryStyle;
@@ -30,6 +31,8 @@ import axelotol.util.config.impl.bind.GuiConfig;
 import axelotol.util.lang.Lang;
 import axelotol.util.render.Render2D;
 import axelotol.util.render.icon.Icon;
+import axelotol.util.render.item.ItemRender;
+import net.minecraft.item.ItemStack;
 import axelotol.util.theme.Palette;
 import axelotol.util.theme.ThemePresets;
 import axelotol.util.ui.Ease;
@@ -131,8 +134,13 @@ public class ClickGui extends Screen implements IMinecraft {
     private String activeTooltip = "";
     private String pendingTooltip = "";
     private String tooltipTarget = "";
+    private SelectSetting.ItemPreview activeItemPreview;
+    private SelectSetting.ItemPreview pendingItemPreview;
+    private String itemPreviewTarget = "";
+    private final Spring itemPreviewAnim = new Spring(0f, 22f);
     private String listQuery = "";
     private long tooltipSince;
+    private long itemPreviewSince;
 
     private float windowX;
     private float windowY;
@@ -945,6 +953,7 @@ public class ClickGui extends Screen implements IMinecraft {
         layout(g);
 
         pendingTooltip = "";
+        pendingItemPreview = null;
         int alpha = (int) (255 * anim);
 
         int dim = (int) (DIM_ALPHA * anim);
@@ -1661,10 +1670,30 @@ public class ClickGui extends Screen implements IMinecraft {
         }
         tooltipAnim.update(delta);
         if (tooltipAnim.get() <= 0.02f && tooltipTarget.isEmpty()) activeTooltip = "";
+
+        String nextPreviewKey = pendingItemPreview == null ? "" : pendingItemPreview.title();
+        if (!nextPreviewKey.equals(itemPreviewTarget)) {
+            itemPreviewTarget = nextPreviewKey;
+            itemPreviewSince = now;
+            itemPreviewAnim.set(0f);
+        }
+        if (pendingItemPreview == null) {
+            itemPreviewAnim.set(0f);
+        } else if (now - itemPreviewSince >= 90L) {
+            activeItemPreview = pendingItemPreview;
+            itemPreviewAnim.set(1f);
+        }
+        itemPreviewAnim.update(delta);
+        if (itemPreviewAnim.get() <= 0.02f && pendingItemPreview == null) activeItemPreview = null;
     }
 
     private void renderTooltip(DrawContext context, float vw, float vh, float mouseX, float mouseY,
                               float anim, GuiLayout g) {
+        float previewShow = itemPreviewAnim.get() * anim;
+        if (previewShow > 0.03f && activeItemPreview != null && !activeItemPreview.items().isEmpty()) {
+            renderItemPreview(context, vw, vh, mouseX, mouseY, previewShow, g, activeItemPreview);
+            return;
+        }
         float show = tooltipAnim.get() * anim;
         if (show <= 0.03f || activeTooltip.isEmpty()) return;
 
@@ -1705,8 +1734,73 @@ public class ClickGui extends Screen implements IMinecraft {
         return description == null || description.isBlank() ? name : name + "\n" + description;
     }
 
+    private void renderItemPreview(DrawContext context, float vw, float vh, float mouseX, float mouseY,
+                                   float show, GuiLayout g, SelectSetting.ItemPreview preview) {
+        List<ItemStack> items = preview.items();
+        int count = items.size();
+        int cols = Math.min(6, Math.max(1, count));
+        int rows = (count + cols - 1) / cols;
+
+        float pad = g.scaled(7f);
+        float slotSize = g.scaled(20f);
+        float gap = g.scaled(3.5f);
+        float titleSize = g.settingNameSize;
+        float subSize = g.metaSize;
+        float titleH = Ui.textHeight(titleSize);
+        boolean hasSub = preview.subtitle() != null && !preview.subtitle().isBlank();
+        float subH = hasSub ? Ui.textHeight(subSize) + g.scaled(2f) : 0f;
+
+        float gridW = cols * slotSize + (cols - 1) * gap;
+        float gridH = rows * slotSize + (rows - 1) * gap;
+        float textW = Math.max(
+                Ui.titleWidth(preview.title(), titleSize),
+                hasSub ? Ui.textWidth(preview.subtitle(), subSize) : 0f
+        );
+        float boxW = Math.max(gridW, textW) + pad * 2f;
+        float headerGap = g.scaled(5.5f);
+        float boxH = pad * 2f + titleH + subH + headerGap + gridH;
+
+        float offset = (1f - show) * g.scaled(4f);
+        float boxX = mouseX + g.scaled(11f) + offset;
+        float boxY = mouseY + g.scaled(8f) + offset;
+        if (boxX + boxW > vw - g.scaled(4f)) boxX = mouseX - boxW - g.scaled(11f);
+        if (boxY + boxH > vh - g.scaled(4f)) boxY = mouseY - boxH - g.scaled(8f);
+        boxX = Math.max(g.scaled(4f), boxX);
+        boxY = Math.max(g.scaled(4f), boxY);
+
+        int alpha = (int) (255 * show);
+        Ui.shadow(boxX, boxY, boxW, boxH, g.radiusCard, (int) (alpha * 0.65f));
+        Ui.plate(boxX, boxY, boxW, boxH, g.radiusCard, alpha);
+        Ui.hairline(boxX, boxY, boxW, boxH, g.radiusCard, UiTheme.accentWash(alpha, 0.35f));
+
+        float cy = boxY + pad;
+        Ui.title(preview.title(), boxX + pad, cy, titleSize, UiTheme.text(alpha));
+        cy += titleH;
+        if (hasSub) {
+            cy += g.scaled(1.5f);
+            Ui.text(preview.subtitle(), boxX + pad, cy, subSize, UiTheme.textGhost(alpha));
+            cy += Ui.textHeight(subSize);
+        }
+        cy += headerGap;
+
+        float itemScale = (slotSize - g.scaled(4f)) / 16f;
+        float itemOffset = (slotSize - 16f * itemScale) * 0.5f;
+        for (int i = 0; i < count; i++) {
+            int col = i % cols;
+            int row = i / cols;
+            float sx = boxX + pad + col * (slotSize + gap);
+            float sy = cy + row * (slotSize + gap);
+            Ui.inset(sx, sy, slotSize, slotSize, g.radiusControl, alpha);
+            ItemRender.drawItemWithContext(context, items.get(i), sx + itemOffset, sy + itemOffset, itemScale, show);
+        }
+    }
+
     public void setTooltip(String text) {
         pendingTooltip = text != null && !text.isBlank() ? text : "";
+    }
+
+    public void setItemPreview(SelectSetting.ItemPreview preview) {
+        pendingItemPreview = preview;
     }
 
     private boolean shiftDown() {

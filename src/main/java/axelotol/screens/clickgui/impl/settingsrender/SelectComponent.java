@@ -2,6 +2,7 @@ package axelotol.screens.clickgui.impl.settingsrender;
 
 import net.minecraft.client.gui.DrawContext;
 import axelotol.modules.module.setting.implement.SelectSetting;
+import axelotol.screens.clickgui.ClickGui;
 import axelotol.util.interfaces.AbstractSettingComponent;
 import axelotol.util.render.icon.Icon;
 import axelotol.util.ui.Ease;
@@ -103,6 +104,10 @@ public class SelectComponent extends AbstractSettingComponent {
             return;
         }
 
+        if (headerHovered && !expanded && selectSetting.hasItemPreview()) {
+            ClickGui.INSTANCE.setItemPreview(selectSetting.itemPreviewFor(selectSetting.getSelected()));
+        }
+
         float progress = expand.get();
         float iconSize = layout().iconSm;
         String selected = selectSetting.getSelected();
@@ -150,6 +155,9 @@ public class SelectComponent extends AbstractSettingComponent {
             boolean isSelected = selectSetting.isSelected(option);
             boolean optionHovered = mouseX >= menuX && mouseX <= menuX + menuW
                     && mouseY >= optionY && mouseY <= optionY + optionH;
+            if (optionHovered && selectSetting.hasItemPreview()) {
+                ClickGui.INSTANCE.setItemPreview(selectSetting.itemPreviewFor(option));
+            }
 
             if (isSelected) {
                 Ui.fill(menuX + layout().scaled(2f), optionY, menuW - layout().scaled(4f), optionH,
@@ -210,6 +218,9 @@ public class SelectComponent extends AbstractSettingComponent {
             boolean isSelected = selectSetting.isSelected(option);
             boolean segHovered = mouseX >= cursor && mouseX <= cursor + segW
                     && mouseY >= y && mouseY <= y + rowHeight();
+            if (segHovered && selectSetting.hasItemPreview()) {
+                ClickGui.INSTANCE.setItemPreview(selectSetting.itemPreviewFor(option));
+            }
             int color = isSelected
                     ? UiTheme.onAccent(alpha())
                     : UiTheme.mix(UiTheme.textGhost(alpha()), UiTheme.text(alpha()), segHovered ? 1f : 0.35f);
