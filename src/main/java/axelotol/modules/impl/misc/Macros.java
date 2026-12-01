@@ -5,7 +5,6 @@ import axelotol.events.impl.TickEvent;
 import axelotol.modules.module.FunctionRegister;
 import axelotol.modules.module.ModuleStructure;
 import axelotol.modules.module.category.ModuleCategory;
-import axelotol.modules.module.setting.implement.ButtonSetting;
 import axelotol.modules.module.setting.implement.SelectSetting;
 import axelotol.screens.menu.MacroCreateScreen;
 import axelotol.util.repository.macro.Macro;
@@ -24,25 +23,34 @@ import java.util.List;
 )
 public class Macros extends ModuleStructure {
     private static final String EMPTY_LABEL = "Нет макросов";
+    private static final String CREATE_LABEL = "+ Создать макрос";
 
     @Getter
     private static Macros instance;
 
-    private final ButtonSetting createMacroBtn = new ButtonSetting(
-            "Создать макрос",
-            "Открывает окно создания и настройки макроса (текст, клавиша, скорость печати)"
-    ).setButtonName("Создать").setRunnable(this::openCreateScreen);
-
     private final SelectSetting savedMacros = new SelectSetting(
             "Список макросов",
-            "Все созданные макросы (добавление и настройка скорости — в окне создания)"
-    ).value(EMPTY_LABEL).selected(EMPTY_LABEL);
+            "Все созданные макросы; нажмите «+ Создать макрос» снизу для добавления"
+    ).value(EMPTY_LABEL, CREATE_LABEL).selected(EMPTY_LABEL);
 
     private int lastMacroListHash = Integer.MIN_VALUE;
+    private String lastValidSelection = EMPTY_LABEL;
 
     public Macros() {
         instance = this;
-        settings(createMacroBtn, savedMacros);
+        savedMacros.onChange(() -> {
+            if (CREATE_LABEL.equals(savedMacros.getSelected())) {
+                String restore = lastValidSelection;
+                if (restore == null || CREATE_LABEL.equals(restore) || !savedMacros.getList().contains(restore)) {
+                    restore = savedMacros.getList().isEmpty() ? EMPTY_LABEL : savedMacros.getList().get(0);
+                }
+                savedMacros.selected(restore);
+                openCreateScreen();
+            } else {
+                lastValidSelection = savedMacros.getSelected();
+            }
+        });
+        settings(savedMacros);
         refreshMacroList(true);
     }
 
@@ -57,19 +65,24 @@ public class Macros extends ModuleStructure {
         lastMacroListHash = hash;
 
         if (list.isEmpty()) {
-            savedMacros.value(EMPTY_LABEL).selected(EMPTY_LABEL);
+            lastValidSelection = EMPTY_LABEL;
+            savedMacros.value(EMPTY_LABEL, CREATE_LABEL).selected(EMPTY_LABEL);
             return;
         }
 
-        List<String> labels = new ArrayList<>(list.size());
+        List<String> labels = new ArrayList<>(list.size() + 1);
         for (Macro macro : list) {
             labels.add(formatMacroLabel(macro));
         }
+        labels.add(CREATE_LABEL);
+
         String prev = savedMacros.getSelected();
         savedMacros.value(labels.toArray(String[]::new));
-        if (prev != null && labels.contains(prev)) {
+        if (prev != null && !CREATE_LABEL.equals(prev) && labels.contains(prev)) {
+            lastValidSelection = prev;
             savedMacros.selected(prev);
         } else {
+            lastValidSelection = labels.get(0);
             savedMacros.selected(labels.get(0));
         }
     }
