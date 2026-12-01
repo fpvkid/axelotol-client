@@ -131,10 +131,44 @@ public class WardenESP extends ModuleStructure {
     public final ColorSetting wardenColor = new ColorSetting("Цвет Вардена", "Цвет подсветки и плашки Вардена")
             .value(ColorUtil.getColor(255, 85, 120, 240));
 
+    private static final class HologramSample {
+        final double x;
+        final double y;
+        final double z;
+        final String text;
+        final int secs;
+
+        HologramSample(double x, double y, double z, String text, int secs) {
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.text = text;
+            this.secs = secs;
+        }
+    }
+
+    private static final class PendingIcon {
+        final float x;
+        final float y;
+        final float scale;
+        final float alpha;
+
+        PendingIcon(float x, float y, float scale, float alpha) {
+            this.x = x;
+            this.y = y;
+            this.scale = scale;
+            this.alpha = alpha;
+        }
+    }
+
     private final List<ChestEntry> foundChests = new ArrayList<>();
+    private final List<HologramSample> hologramScratch = new ArrayList<>();
+    private final List<PendingIcon> pendingIcons = new ArrayList<>();
+    private final List<WardenEntity> cachedWardens = new ArrayList<>();
     private final Map<BlockPos, Integer> maxTimerSeen = new HashMap<>();
     private final Map<BlockPos, Long> chestUnlockAt = new HashMap<>();
     private final StopWatch scanTimer = new StopWatch();
+    private int wardenCacheAge = Integer.MIN_VALUE;
 
     public WardenESP() {
         super();
@@ -149,6 +183,9 @@ public class WardenESP extends ModuleStructure {
     @Override
     public void deactivate() {
         foundChests.clear();
+        hologramScratch.clear();
+        pendingIcons.clear();
+        cachedWardens.clear();
         maxTimerSeen.clear();
         chestUnlockAt.clear();
     }
@@ -156,8 +193,12 @@ public class WardenESP extends ModuleStructure {
     @EventHandler
     public void onWorldLoad(WorldLoadEvent event) {
         foundChests.clear();
+        hologramScratch.clear();
+        pendingIcons.clear();
+        cachedWardens.clear();
         maxTimerSeen.clear();
         chestUnlockAt.clear();
+        wardenCacheAge = Integer.MIN_VALUE;
     }
 
     @EventHandler
@@ -180,6 +221,10 @@ public class WardenESP extends ModuleStructure {
         int chunkRad = (rad + 15) >> 4;
         int centerCx = ox >> 4;
         int centerCz = oz >> 4;
+        long now = System.currentTimeMillis();
+
+        // Один запрос сущностей по всему радиусу вместо запроса на каждый сундук
+        collectHolograms(ox, oy, oz, rad + 4);
 
         Set<BlockPos> seenHalves = new HashSet<>();
         for (int cx = centerCx - chunkRad; cx <= centerCx + chunkRad; cx++) {
@@ -215,11 +260,7 @@ public class WardenESP extends ModuleStructure {
                                 if (!seenHalves.add(pos)) continue;
 
                                 Vec3d center = resolveChestCenter(pos, state, seenHalves);
-                                String timer = findTimerAbove(pos);
-                                if ((timer == null || timer.isEmpty()) && !center.equals(Vec3d.ofCenter(pos))) {
-                                    timer = findTimerAbove(BlockPos.ofFloored(center));
-                                }
-                                long now = System.currentTimeMillis();
+                                String timer = matchHologramTimer(center.x, center.y + 1.0, center.z);
                                 int secs = parseTimerSeconds(timer);
                                 if (secs > 0) {
                                     maxTimerSeen.merge(pos, secs, Math::max);
@@ -263,11 +304,65 @@ public class WardenESP extends ModuleStructure {
         return parseTimerSeconds(findTimerAbove(chestPos));
     }
 
+    private void collectHolograms(int ox, int oy, int oz, int r) {
+        hologramScratch.clear();
+        Box all = new Box(ox - r, oy - 30, oz - r, ox + r + 1, oy + 34, oz + r + 1);
+        for (Entity e : mc.world.getOtherEntities(null, all,
+                ent -> ent instanceof ArmorStandEntity || ent instanceof DisplayEntity.TextDisplayEntity || ent.hasCustomName())) {
+            String text = extractHologramText(e);
+            if (text == null || text.isBlank()) continue;
+            hologramScratch.add(new HologramSample(e.getX(), e.getY(), e.getZ(), text, parseTimerSeconds(text)));
+        }
+    }
+
+    private String matchHologramTimer(double cx, double cy, double cz) {
+        String bestTimer = null;
+        double bestTimerDist = Double.MAX_VALUE;
+        String bestAny = null;
+        double bestAnyDist = Double.MAX_VALUE;
+        for (int i = 0, n = hologramScratch.size(); i < n; i++) {
+            HologramSample s = hologramScratch.get(i);
+            double dx = s.x - cx;
+            double dz = s.z - cz;
+            if (dx * dx + dz * dz > 6.25) continue;
+            double dy = s.y - cy;
+            if (dy < -1.8 || dy > 5.0) continue;
+            double d = dx * dx + dy * dy + dz * dz;
+            if (s.secs >= 0) {
+                if (d < bestTimerDist) {
+                    bestTimerDist = d;
+                    bestTimer = s.text;
+                }
+            } else if (d < bestAnyDist) {
+                bestAnyDist = d;
+                bestAny = s.text;
+            }
+        }
+        return bestTimer != null ? bestTimer : bestAny;
+    }
+
+    private List<WardenEntity> getWardensCached() {
+        if (mc.player == null || mc.world == null) return List.of();
+        if (wardenCacheAge != mc.player.age) {
+            wardenCacheAge = mc.player.age;
+            cachedWardens.clear();
+            cachedWardens.addAll(mc.world.getEntitiesByClass(
+                    WardenEntity.class, mc.player.getBoundingBox().expand(128), Entity::isAlive));
+        }
+        return cachedWardens;
+    }
+
     private static String formatTimer(int secs) {
         if (secs <= 0) return "Открыт";
         int mins = secs / 60;
         int rem = secs % 60;
-        return String.format("%02d:%02d", mins, rem);
+        char[] buf = new char[5];
+        buf[0] = (char) ('0' + (mins / 10) % 10);
+        buf[1] = (char) ('0' + (mins % 10));
+        buf[2] = ':';
+        buf[3] = (char) ('0' + (rem / 10));
+        buf[4] = (char) ('0' + (rem % 10));
+        return new String(buf);
     }
 
     private static int parseTimerSeconds(String timer) {
@@ -357,7 +452,7 @@ public class WardenESP extends ModuleStructure {
 
         if (wardenMob.isValue()) {
             int wColor = wardenColor.getColor();
-            for (WardenEntity warden : mc.world.getEntitiesByClass(WardenEntity.class, mc.player.getBoundingBox().expand(128), Entity::isAlive)) {
+            for (WardenEntity warden : getWardensCached()) {
                 Render3D.drawEntityESP(warden, wColor, 2.4F, true, true);
             }
         }
@@ -369,10 +464,13 @@ public class WardenESP extends ModuleStructure {
         DrawContext context = event.getDrawContext();
         float size = tagSize.getValue();
         float lineH = Fonts.MEDIUM.getHeight(size);
+        pendingIcons.clear();
+        int[] blurBudget = {4};
 
         if (chests.isValue()) {
             long now = System.currentTimeMillis();
-            for (ChestEntry entry : foundChests) {
+            for (int i = 0, n = foundChests.size(); i < n; i++) {
+                ChestEntry entry = foundChests.get(i);
                 Vec3d worldPos = entry.renderCenter.add(0.0, 1.15, 0.0);
                 if (!Projection.isInFrontOfCamera(worldPos)) continue;
                 Vec3d screen = Projection.worldSpaceToScreenSpace(worldPos);
@@ -402,15 +500,17 @@ public class WardenESP extends ModuleStructure {
                     progress = maxSecs <= 0 ? 1.0F : MathHelper.clamp(1.0F - (liveSecs / (float) maxSecs), 0.05F, 1.0F);
                 }
 
-                drawPlate(context, (float) screen.x, (float) screen.y, mainText, distText,
-                        size, lineH, accent, showIcon.isValue(), progress);
+                drawPlate((float) screen.x, (float) screen.y, mainText, distText,
+                        size, lineH, accent, showIcon.isValue(), progress, blurBudget);
             }
         }
 
         if (wardenMob.isValue()) {
             float pt = event.getPartialTicks();
             int wAccent = wardenColor.getColor();
-            for (WardenEntity warden : mc.world.getEntitiesByClass(WardenEntity.class, mc.player.getBoundingBox().expand(128), Entity::isAlive)) {
+            List<WardenEntity> wardens = getWardensCached();
+            for (int i = 0, n = wardens.size(); i < n; i++) {
+                WardenEntity warden = wardens.get(i);
                 double px = MathHelper.lerp(pt, warden.lastX, warden.getX());
                 double py = MathHelper.lerp(pt, warden.lastY, warden.getY()) + warden.getHeight() + 0.55;
                 double pz = MathHelper.lerp(pt, warden.lastZ, warden.getZ());
@@ -421,14 +521,20 @@ public class WardenESP extends ModuleStructure {
 
                 int dist = (int) Math.round(mc.player.distanceTo(warden));
                 String distText = showDistance.isValue() ? dist + "м" : null;
-                drawPlate(context, (float) screen.x, (float) screen.y, "Варден", distText,
-                        size, lineH, wAccent, false, -1.0F);
+                drawPlate((float) screen.x, (float) screen.y, "Варден", distText,
+                        size, lineH, wAccent, false, -1.0F, blurBudget);
             }
+        }
+
+        // Второй проход: рисуем все иконки сундуков одним батчем после плашек и текста
+        for (int i = 0, n = pendingIcons.size(); i < n; i++) {
+            PendingIcon icon = pendingIcons.get(i);
+            ItemRender.drawItemWithContext(context, CHEST_ICON, icon.x, icon.y, icon.scale, icon.alpha);
         }
     }
 
-    private void drawPlate(DrawContext context, float cx, float cy, String mainText, String distText,
-                           float size, float lineH, int accentColor, boolean withChestIcon, float progress) {
+    private void drawPlate(float cx, float cy, String mainText, String distText,
+                           float size, float lineH, int accentColor, boolean withChestIcon, float progress, int[] blurBudget) {
         int bgAlpha = MathHelper.clamp(Math.round(plateOpacity.getValue() * 2.55F), 80, 255);
         float radius = plateRadius.getValue();
         float padX = 6.5F;
@@ -454,7 +560,8 @@ public class WardenESP extends ModuleStructure {
         Ui.softShadow(x, y, boxW, boxH, radius, (int) (bgAlpha * 0.55F), 3.0F);
 
         String style = plateStyle.getSelected();
-        if ("Стекло".equals(style)) {
+        if ("Стекло".equals(style) && blurBudget[0] > 0) {
+            blurBudget[0]--;
             Ui.glass(x, y, boxW, boxH, radius, bgAlpha);
         } else if ("Акцент".equals(style)) {
             int tintedBg = ColorUtil.getColor(
@@ -482,7 +589,7 @@ public class WardenESP extends ModuleStructure {
 
         if (withChestIcon) {
             float iy = textY + (lineH - iconSize) * 0.5F;
-            ItemRender.drawItemWithContext(context, CHEST_ICON, cursorX, iy, iconSize / 16.0F, bgAlpha / 255.0F);
+            pendingIcons.add(new PendingIcon(cursorX, iy, iconSize / 16.0F, bgAlpha / 255.0F));
             cursorX += iconSize + iconGap;
         } else {
             float dy = textY + (lineH - dotSize) * 0.5F;

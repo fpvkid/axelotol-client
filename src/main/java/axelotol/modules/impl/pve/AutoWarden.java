@@ -156,7 +156,11 @@ public class AutoWarden extends ModuleStructure {
     private final StopWatch actionTimer = new StopWatch();
     private final StopWatch chestStuckTimer = new StopWatch();
     private final StopWatch notifyTimer = new StopWatch();
+    private final StopWatch sculkScanTimer = new StopWatch();
     private final Random random = new Random();
+    private WardenEntity cachedNearWarden;
+    private int cachedWardenAge = Integer.MIN_VALUE;
+    private boolean cachedSculkNear;
 
     private BotPhase phase = BotPhase.LOOTING;
     private BlockPos chestTarget;
@@ -1250,29 +1254,76 @@ public class AutoWarden extends ModuleStructure {
         if ("Игнорировать".equals(wardenReaction.getSelected()) || mc.world == null || mc.player == null) {
             return null;
         }
-        double safe = wardenSafeDist.getValue();
-        List<WardenEntity> list = mc.world.getEntitiesByClass(
-                WardenEntity.class,
-                mc.player.getBoundingBox().expand(safe),
-                e -> e.isAlive()
-        );
-        return list.isEmpty() ? null : list.get(0);
+        if (cachedWardenAge != mc.player.age) {
+            cachedWardenAge = mc.player.age;
+            double safe = wardenSafeDist.getValue();
+            List<WardenEntity> list = mc.world.getEntitiesByClass(
+                    WardenEntity.class,
+                    mc.player.getBoundingBox().expand(safe),
+                    e -> e.isAlive()
+            );
+            cachedNearWarden = list.isEmpty() ? null : list.get(0);
+        }
+        return cachedNearWarden;
     }
 
     private boolean isSculkOrWardenNear() {
         if (findNearestWarden() != null) return true;
+        if (!sculkScanTimer.finished(250L)) {
+            return cachedSculkNear;
+        }
+        sculkScanTimer.reset();
         BlockPos origin = mc.player.getBlockPos();
-        for (int dx = -8; dx <= 8; dx++) {
-            for (int dy = -4; dy <= 4; dy++) {
-                for (int dz = -8; dz <= 8; dz++) {
-                    Block b = mc.world.getBlockState(origin.add(dx, dy, dz)).getBlock();
-                    if (b == Blocks.SCULK_SHRIEKER || b == Blocks.SCULK_SENSOR || b == Blocks.CALIBRATED_SCULK_SENSOR) {
-                        return true;
+        int ox = origin.getX();
+        int oy = origin.getY();
+        int oz = origin.getZ();
+        int minY = Math.max(mc.world.getBottomY(), oy - 4);
+        int maxY = Math.min(mc.world.getTopYInclusive(), oy + 4);
+        int minCx = (ox - 8) >> 4;
+        int maxCx = (ox + 8) >> 4;
+        int minCz = (oz - 8) >> 4;
+        int maxCz = (oz + 8) >> 4;
+        boolean found = false;
+        outer:
+        for (int cx = minCx; cx <= maxCx; cx++) {
+            for (int cz = minCz; cz <= maxCz; cz++) {
+                if (!mc.world.getChunkManager().isChunkLoaded(cx, cz)) continue;
+                WorldChunk chunk = mc.world.getChunkManager().getWorldChunk(cx, cz);
+                if (chunk == null) continue;
+                ChunkSection[] sections = chunk.getSectionArray();
+                int baseX = cx << 4;
+                int baseZ = cz << 4;
+                for (int sIdx = 0; sIdx < sections.length; sIdx++) {
+                    ChunkSection section = sections[sIdx];
+                    if (section.isEmpty()) continue;
+                    int sectionY = ChunkSectionPos.getBlockCoord(chunk.sectionIndexToCoord(sIdx));
+                    if (sectionY > maxY || sectionY + 15 < minY) continue;
+                    if (!section.hasAny(s -> isSculkTrigger(s.getBlock()))) continue;
+                    int yStart = Math.max(sectionY, minY) - sectionY;
+                    int yEnd = Math.min(sectionY + 15, maxY) - sectionY;
+                    for (int ly = yStart; ly <= yEnd; ly++) {
+                        for (int lx = 0; lx < 16; lx++) {
+                            int wx = baseX + lx;
+                            if (Math.abs(wx - ox) > 8) continue;
+                            for (int lz = 0; lz < 16; lz++) {
+                                int wz = baseZ + lz;
+                                if (Math.abs(wz - oz) > 8) continue;
+                                if (isSculkTrigger(section.getBlockState(lx, ly, lz).getBlock())) {
+                                    found = true;
+                                    break outer;
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
-        return false;
+        cachedSculkNear = found;
+        return found;
+    }
+
+    private static boolean isSculkTrigger(Block b) {
+        return b == Blocks.SCULK_SHRIEKER || b == Blocks.SCULK_SENSOR || b == Blocks.CALIBRATED_SCULK_SENSOR;
     }
 
     private int pickNextChestSlot(GenericContainerScreenHandler handler, int start, int end, boolean stash) {
