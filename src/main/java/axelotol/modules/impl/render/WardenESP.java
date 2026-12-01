@@ -103,6 +103,10 @@ public class WardenESP extends ModuleStructure {
             .setValue(true)
             .visible(timersOverlay::isValue);
 
+    public final BooleanSetting hideOriginalNametag = new BooleanSetting("Скрывать оригинал", "Скрывать оригинальный неймтаг/голограмму таймера")
+            .setValue(true)
+            .visible(timersOverlay::isValue);
+
     public final SliderSettings tagSize = new SliderSettings("Размер текста", "Размер шрифта на плашке")
             .range(7.0F, 14.0F)
             .setValue(9.5F)
@@ -119,7 +123,7 @@ public class WardenESP extends ModuleStructure {
             .visible(timersOverlay::isValue);
 
     public final SliderSettings range = new SliderSettings("Радиус", "Дистанция поиска сундуков")
-            .range(16, 128)
+            .range(16, 256)
             .setValue(80);
 
     public final ColorSetting chestColor = new ColorSetting("Цвет ожидания", "Цвет сундуков и плашки на таймере")
@@ -132,13 +136,15 @@ public class WardenESP extends ModuleStructure {
             .value(ColorUtil.getColor(255, 85, 120, 240));
 
     private static final class HologramSample {
+        final int entityId;
         final double x;
         final double y;
         final double z;
         final String text;
         final int secs;
 
-        HologramSample(double x, double y, double z, String text, int secs) {
+        HologramSample(int entityId, double x, double y, double z, String text, int secs) {
+            this.entityId = entityId;
             this.x = x;
             this.y = y;
             this.z = z;
@@ -165,6 +171,7 @@ public class WardenESP extends ModuleStructure {
     private final List<HologramSample> hologramScratch = new ArrayList<>();
     private final List<PendingIcon> pendingIcons = new ArrayList<>();
     private final List<WardenEntity> cachedWardens = new ArrayList<>();
+    private final Set<Integer> hiddenHologramIds = new HashSet<>();
     private final Map<BlockPos, Integer> maxTimerSeen = new HashMap<>();
     private final Map<BlockPos, Long> chestUnlockAt = new HashMap<>();
     private final StopWatch scanTimer = new StopWatch();
@@ -172,7 +179,7 @@ public class WardenESP extends ModuleStructure {
 
     public WardenESP() {
         super();
-        settings(chests, wardenMob, timersOverlay, plateStyle, showIcon, showDistance, showProgressBar,
+        settings(chests, wardenMob, timersOverlay, plateStyle, showIcon, showDistance, showProgressBar, hideOriginalNametag,
                 tagSize, plateRadius, plateOpacity, range, chestColor, readyColor, wardenColor);
     }
 
@@ -186,6 +193,7 @@ public class WardenESP extends ModuleStructure {
         hologramScratch.clear();
         pendingIcons.clear();
         cachedWardens.clear();
+        hiddenHologramIds.clear();
         maxTimerSeen.clear();
         chestUnlockAt.clear();
     }
@@ -196,6 +204,7 @@ public class WardenESP extends ModuleStructure {
         hologramScratch.clear();
         pendingIcons.clear();
         cachedWardens.clear();
+        hiddenHologramIds.clear();
         maxTimerSeen.clear();
         chestUnlockAt.clear();
         wardenCacheAge = Integer.MIN_VALUE;
@@ -306,12 +315,13 @@ public class WardenESP extends ModuleStructure {
 
     private void collectHolograms(int ox, int oy, int oz, int r) {
         hologramScratch.clear();
+        hiddenHologramIds.clear();
         Box all = new Box(ox - r, oy - 30, oz - r, ox + r + 1, oy + 34, oz + r + 1);
         for (Entity e : mc.world.getOtherEntities(null, all,
                 ent -> ent instanceof ArmorStandEntity || ent instanceof DisplayEntity.TextDisplayEntity || ent.hasCustomName())) {
             String text = extractHologramText(e);
             if (text == null || text.isBlank()) continue;
-            hologramScratch.add(new HologramSample(e.getX(), e.getY(), e.getZ(), text, parseTimerSeconds(text)));
+            hologramScratch.add(new HologramSample(e.getId(), e.getX(), e.getY(), e.getZ(), text, parseTimerSeconds(text)));
         }
     }
 
@@ -327,6 +337,7 @@ public class WardenESP extends ModuleStructure {
             if (dx * dx + dz * dz > 6.25) continue;
             double dy = s.y - cy;
             if (dy < -1.8 || dy > 5.0) continue;
+            hiddenHologramIds.add(s.entityId);
             double d = dx * dx + dy * dy + dz * dz;
             if (s.secs >= 0) {
                 if (d < bestTimerDist) {
@@ -341,13 +352,46 @@ public class WardenESP extends ModuleStructure {
         return bestTimer != null ? bestTimer : bestAny;
     }
 
+    public static boolean shouldHideHologram(Entity entity) {
+        if (entity == null) return false;
+        WardenESP inst = getInstance();
+        if (inst == null || !inst.isState() || !inst.timersOverlay.isValue() || !inst.hideOriginalNametag.isValue()) {
+            return false;
+        }
+        if (!(entity instanceof ArmorStandEntity || entity instanceof DisplayEntity.TextDisplayEntity)) {
+            return false;
+        }
+        if (inst.hiddenHologramIds.contains(entity.getId())) {
+            return true;
+        }
+        String text = extractHologramText(entity);
+        if (text == null || text.isBlank()) return false;
+        if (parseTimerSeconds(text) >= 0) {
+            return true;
+        }
+        double ex = entity.getX();
+        double ey = entity.getY();
+        double ez = entity.getZ();
+        for (int i = 0, n = inst.foundChests.size(); i < n; i++) {
+            Vec3d c = inst.foundChests.get(i).renderCenter;
+            double dx = ex - c.x;
+            double dz = ez - c.z;
+            double dy = ey - c.y;
+            if (dx * dx + dz * dz <= 6.25 && dy >= -1.0 && dy <= 5.5) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private List<WardenEntity> getWardensCached() {
         if (mc.player == null || mc.world == null) return List.of();
         if (wardenCacheAge != mc.player.age) {
             wardenCacheAge = mc.player.age;
             cachedWardens.clear();
+            double expand = Math.max(128.0, range.getValue());
             cachedWardens.addAll(mc.world.getEntitiesByClass(
-                    WardenEntity.class, mc.player.getBoundingBox().expand(128), Entity::isAlive));
+                    WardenEntity.class, mc.player.getBoundingBox().expand(expand), Entity::isAlive));
         }
         return cachedWardens;
     }
