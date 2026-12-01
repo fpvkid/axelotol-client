@@ -254,7 +254,9 @@ public class AutoBrewing extends ModuleStructure {
         phase = Phase.IDLE;
         movement.reset();
         resetInteraction();
-        AngleConnection.INSTANCE.startReturning();
+        if (AngleConnection.INSTANCE.isControlledBy(this)) {
+            AngleConnection.INSTANCE.release(this);
+        }
         Chat.info("Варка остановлена");
     }
 
@@ -332,10 +334,21 @@ public class AutoBrewing extends ModuleStructure {
 
     @EventHandler
     public void onRotationUpdate(RotationUpdateEvent event) {
+        if (event.getType() != axelotol.events.api.types.EventType.PRE) {
+            return;
+        }
         if (!isState() || mc.player == null || desiredAngle == null) {
             return;
         }
-        AngleConnection.INSTANCE.rotateTo(desiredAngle, activeAimConfig(), TaskPriority.HIGH_IMPORTANCE_1, this);
+        if ("Линейно".equals(aimMode.getSelected())) {
+            AngleConnection.INSTANCE.rotateTo(desiredAngle, activeAimConfig(), TaskPriority.HIGH_IMPORTANCE_1, this);
+        } else {
+            axelotol.modules.impl.pve.PveBypass.AimHint hint = aimSpot != null
+                    ? axelotol.modules.impl.pve.PveBypass.AimHint.PRECISION
+                    : axelotol.modules.impl.pve.PveBypass.AimHint.TRACK;
+            axelotol.modules.impl.pve.PveBypass.rotateTo(desiredAngle, aimSpot, hint,
+                    axelotol.modules.impl.pve.PveBypass.Profile.FUNTIME, this);
+        }
     }
 
     @EventHandler

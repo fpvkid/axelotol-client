@@ -2,6 +2,7 @@ package axelotol.modules.impl.pve;
 
 import axelotol.events.api.EventHandler;
 import axelotol.events.impl.TickEvent;
+import axelotol.modules.impl.combat.kkkshkea.MathAngle;
 import axelotol.modules.module.FunctionRegister;
 import axelotol.modules.module.ModuleStructure;
 import axelotol.modules.module.category.ModuleCategory;
@@ -57,8 +58,12 @@ public class AutoFish extends ModuleStructure {
                 if (antiAfk.isValue()) {
                     float yawOffset = (ThreadLocalRandom.current().nextFloat() - 0.5F) * 1.4F;
                     float pitchOffset = (ThreadLocalRandom.current().nextFloat() - 0.5F) * 0.8F;
-                    mc.player.setYaw(mc.player.getYaw() + yawOffset);
-                    mc.player.setPitch(mc.player.getPitch() + pitchOffset);
+                    float gcd = MathAngle.liveGcd();
+                    float nextYaw = MathAngle.snapYaw(mc.player.getYaw(), mc.player.getYaw() + yawOffset, gcd);
+                    float nextPitch = MathAngle.snapPitch(mc.player.getPitch(),
+                            net.minecraft.util.math.MathHelper.clamp(mc.player.getPitch() + pitchOffset, -89.5F, 89.5F), gcd);
+                    mc.player.setYaw(nextYaw);
+                    mc.player.setPitch(nextPitch);
                 }
                 mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
                 mc.player.swingHand(Hand.MAIN_HAND);

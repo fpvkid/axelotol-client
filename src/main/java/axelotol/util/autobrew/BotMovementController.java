@@ -57,6 +57,13 @@ public class BotMovementController implements IMinecraft {
         return Collections.unmodifiableList(path);
     }
 
+    public BlockPos getCurrentWaypoint() {
+        if (path.isEmpty() || cursor < 0 || cursor >= path.size()) {
+            return destination;
+        }
+        return path.get(cursor);
+    }
+
     public boolean isNearDestination(double radius) {
         if (mc.player == null || destination == null) {
             return false;

@@ -2,6 +2,7 @@ package axelotol.modules.impl.pve;
 
 import axelotol.cmd.Chat;
 import axelotol.events.api.EventHandler;
+import axelotol.events.api.types.EventType;
 import axelotol.events.impl.InputEvent;
 import axelotol.events.impl.RotationUpdateEvent;
 import axelotol.events.impl.TickEvent;
@@ -9,6 +10,7 @@ import axelotol.events.impl.WorldLoadEvent;
 import axelotol.events.impl.WorldRenderEvent;
 import axelotol.modules.impl.combat.CombatLock;
 import axelotol.modules.impl.combat.kkkshkea.Angle;
+import axelotol.modules.impl.combat.kkkshkea.AngleConnection;
 import axelotol.modules.impl.combat.kkkshkea.MathAngle;
 import axelotol.modules.impl.render.WardenESP;
 import axelotol.modules.module.FunctionRegister;
@@ -43,10 +45,15 @@ import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
 import net.minecraft.util.PlayerInput;
 import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
+import net.minecraft.util.math.ChunkSectionPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.RaycastContext;
+import net.minecraft.world.chunk.ChunkSection;
+import net.minecraft.world.chunk.WorldChunk;
 
 import java.util.HashSet;
 import java.util.List;
@@ -62,6 +69,9 @@ public class AutoWarden extends ModuleStructure {
     public final SelectSetting bypass = new SelectSetting("Обход", "Античит-профиль сервера")
             .value(PveBypass.Profile.labels())
             .selected(PveBypass.Profile.FUNTIME.label);
+
+    public final BooleanSetting silent = new BooleanSetting("Сайлент", "Серверная наводка без поворота камеры")
+            .setValue(true);
 
     public final SelectSetting lootMode = new SelectSetting("Лут", "Что забирать из сундуков")
             .value("Ценное", "Всё подряд")
@@ -118,14 +128,17 @@ public class AutoWarden extends ModuleStructure {
     private BlockPos stashTarget;
     private boolean stashing;
     private boolean drinkingInvis;
+    private boolean pendingSplashInvis;
     private boolean eatingFood;
     private int savedSlot = -1;
     private long nextDelayMs = 140L;
-    private int aimTicks = 0;
+    private final PveBypass.CameraState cameraState = new PveBypass.CameraState();
+    private Vec3d aimPoint;
+    private PveBypass.AimHint aimHint = PveBypass.AimHint.TRACK;
 
     public AutoWarden() {
         super();
-        settings(bypass, lootMode, autoInvis, autoEat, autoLeave, leaveAction, enemyRadius, leaveHp,
+        settings(bypass, silent, lootMode, autoInvis, autoEat, autoLeave, leaveAction, enemyRadius, leaveHp,
                 stashMode, radius, autoSneak, wardenSafeDist, highlight);
     }
 
@@ -136,13 +149,16 @@ public class AutoWarden extends ModuleStructure {
     @Override
     public void activate() {
         lootedChests.clear();
+        ignoredChests.clear();
         chestTarget = null;
         stashTarget = null;
         stashing = false;
         drinkingInvis = false;
+        pendingSplashInvis = false;
         eatingFood = false;
         savedSlot = -1;
-        aimTicks = 0;
+        aimPoint = null;
+        cameraState.reset();
     }
 
     @Override
@@ -151,16 +167,29 @@ public class AutoWarden extends ModuleStructure {
         chestTarget = null;
         stashTarget = null;
         stashing = false;
+        pendingSplashInvis = false;
+        aimPoint = null;
+        cameraState.reset();
         releaseUseKey();
+        if (AngleConnection.INSTANCE.isControlledBy(this)) {
+            AngleConnection.INSTANCE.release(this);
+        }
     }
 
     @EventHandler
     public void onWorldLoad(WorldLoadEvent event) {
         lootedChests.clear();
+        ignoredChests.clear();
         chestTarget = null;
         stashTarget = null;
         stashing = false;
+        pendingSplashInvis = false;
+        aimPoint = null;
+        cameraState.reset();
         releaseUseKey();
+        if (AngleConnection.INSTANCE.isControlledBy(this)) {
+            AngleConnection.INSTANCE.release(this);
+        }
     }
 
     private void releaseUseKey() {
@@ -206,19 +235,54 @@ public class AutoWarden extends ModuleStructure {
 
     @EventHandler
     public void onRotation(RotationUpdateEvent event) {
-        if (mc.player == null || mc.world == null) return;
+        if (event.getType() != EventType.PRE || mc.player == null || mc.world == null) return;
         if (mc.currentScreen instanceof GenericContainerScreen) return;
         PveBypass.Profile profile = PveBypass.Profile.byName(bypass.getSelected());
 
-        if (drinkingInvis && findInvisSlot(true) != -1) {
-            PveBypass.rotateTo(mc.player.getEntityPos().add(0, -1.5, 0), profile, this);
+        if (pendingSplashInvis) {
+            aimPoint = mc.player.getEntityPos().add(0, -1.5, 0);
+            aimHint = PveBypass.AimHint.PRECISION;
+            if (silent.isValue()) {
+                PveBypass.rotateTo(aimPoint, "splash", PveBypass.AimHint.PRECISION, profile, this);
+            } else if (AngleConnection.INSTANCE.isControlledBy(this)) {
+                AngleConnection.INSTANCE.release(this);
+            }
             return;
         }
 
         BlockPos target = stashing ? stashTarget : chestTarget;
-        if (target == null) return;
+        if (target == null) {
+            aimPoint = null;
+            if (silent.isValue()) {
+                PveBypass.holdSilent(this, profile);
+            } else if (AngleConnection.INSTANCE.isControlledBy(this)) {
+                AngleConnection.INSTANCE.release(this);
+            }
+            return;
+        }
         Vec3d spot = BlockInteractionHelper.findVisibleSpot(target);
-        PveBypass.rotateTo(spot != null ? spot : Vec3d.ofCenter(target), profile, this);
+        if (spot != null && mc.player.getEyePos().squaredDistanceTo(spot) <= profile.reach * profile.reach) {
+            aimPoint = spot;
+            aimHint = PveBypass.AimHint.PRECISION;
+            if (silent.isValue()) {
+                PveBypass.rotateTo(spot, target, PveBypass.AimHint.PRECISION, profile, this);
+            } else if (AngleConnection.INSTANCE.isControlledBy(this)) {
+                AngleConnection.INSTANCE.release(this);
+            }
+        } else {
+            Vec3d walkLook = PveBypass.getWalkLookPoint(movement, target);
+            aimPoint = walkLook;
+            aimHint = PveBypass.AimHint.TRACK;
+            if (silent.isValue()) {
+                if (walkLook != null) {
+                    PveBypass.rotateTo(walkLook, "walk", PveBypass.AimHint.TRACK, profile, this);
+                } else {
+                    PveBypass.holdSilent(this, profile);
+                }
+            } else if (AngleConnection.INSTANCE.isControlledBy(this)) {
+                AngleConnection.INSTANCE.release(this);
+            }
+        }
     }
 
     @EventHandler
@@ -325,17 +389,14 @@ public class AutoWarden extends ModuleStructure {
         ignoredChests.entrySet().removeIf(e -> e.getValue() <= now);
         if (chestTarget != null && (!isChestBlock(mc.world.getBlockState(chestTarget).getBlock()) || lootedChests.contains(chestTarget))) {
             chestTarget = null;
-            aimTicks = 0;
         }
         if (chestTarget != null && !isChestLockedByTimer(chestTarget) && chestStuckTimer.finished(7000L)) {
             ignoredChests.put(chestTarget, now + 10_000L);
             chestTarget = null;
-            aimTicks = 0;
         }
         if (chestTarget == null || repathTimer.finished(1200L)) {
             repathTimer.reset();
             chestTarget = findNearestChest(Math.round(radius.getValue()));
-            aimTicks = 0;
             chestStuckTimer.reset();
             if (chestTarget == null) {
                 movement.halt();
@@ -359,20 +420,42 @@ public class AutoWarden extends ModuleStructure {
         interactWithBlock(chestTarget, profile);
     }
 
+    private BlockHitResult raycastChest(Angle angle, BlockPos pos, double reach) {
+        if (angle == null || mc.player == null || mc.world == null) return null;
+        Vec3d eyes = mc.player.getEyePos();
+        Vec3d end = eyes.add(angle.toVector().multiply(reach));
+        BlockHitResult hit = mc.world.raycast(new RaycastContext(
+                eyes, end, RaycastContext.ShapeType.OUTLINE, RaycastContext.FluidHandling.NONE, mc.player));
+        if (hit != null && hit.getType() == HitResult.Type.BLOCK && hit.getBlockPos().equals(pos)) {
+            return hit;
+        }
+        return null;
+    }
+
     private void interactWithBlock(BlockPos pos, PveBypass.Profile profile) {
         Vec3d spot = BlockInteractionHelper.findVisibleSpot(pos);
         if (spot != null && mc.player.getEyePos().squaredDistanceTo(spot) <= profile.reach * profile.reach) {
             movement.halt();
+            if (silent.isValue() && !AngleConnection.INSTANCE.isControlledBy(this)) {
+                return;
+            }
             Angle needed = MathAngle.calculateAngle(spot);
-            if (profile.smoothRotate && !CombatLock.isServerRotationSettled(needed, profile.settleDeg) && ++aimTicks < 4) {
+            Angle server = AngleConnection.INSTANCE.getServerAngle();
+            BlockHitResult serverHit = raycastChest(server, pos, profile.reach);
+            Angle active = silent.isValue() ? AngleConnection.INSTANCE.getRotation() : MathAngle.cameraAngle();
+            boolean settled = serverHit != null
+                    ? raycastChest(active, pos, profile.reach) != null
+                    : (!profile.smoothRotate && CombatLock.isServerRotationSettled(needed, profile.settleDeg));
+            if (!settled) {
                 return;
             }
             if (actionTimer.finished(nextDelayMs)) {
                 actionTimer.reset();
                 nextDelayMs = profile.nextDelayMs() + 120L;
-                Vec3d diff = mc.player.getEyePos().subtract(spot);
-                Direction face = Direction.getFacing(diff.x, diff.y, diff.z);
-                mc.interactionManager.interactBlock(mc.player, Hand.MAIN_HAND, new BlockHitResult(spot, face, pos, false));
+                BlockHitResult hit = serverHit != null
+                        ? serverHit
+                        : new BlockHitResult(spot, BlockInteractionHelper.resolveFace(pos, spot), pos, false);
+                mc.interactionManager.interactBlock(mc.player, Hand.MAIN_HAND, hit);
                 mc.player.swingHand(Hand.MAIN_HAND);
             }
         } else {
@@ -440,6 +523,13 @@ public class AutoWarden extends ModuleStructure {
         if (!actionTimer.finished(profile.minDelayMs)) return false;
         int splashSlot = findInvisSlot(true);
         if (splashSlot != -1) {
+            pendingSplashInvis = true;
+            Angle server = AngleConnection.INSTANCE.getServerAngle();
+            Angle active = silent.isValue() ? AngleConnection.INSTANCE.getRotation() : MathAngle.cameraAngle();
+            if (server == null || server.getPitch() < 65.0F || active.getPitch() < 65.0F) {
+                return true;
+            }
+            pendingSplashInvis = false;
             int prev = mc.player.getInventory().getSelectedSlot();
             mc.player.getInventory().setSelectedSlot(splashSlot);
             mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
@@ -449,6 +539,7 @@ public class AutoWarden extends ModuleStructure {
             nextDelayMs = profile.nextDelayMs() + 200L;
             return true;
         }
+        pendingSplashInvis = false;
         int drinkSlot = findInvisSlot(false);
         if (drinkSlot != -1) {
             savedSlot = mc.player.getInventory().getSelectedSlot();
@@ -534,18 +625,55 @@ public class AutoWarden extends ModuleStructure {
 
     private BlockPos findNearestChest(int rad) {
         BlockPos origin = mc.player.getBlockPos();
+        int ox = origin.getX();
+        int oy = origin.getY();
+        int oz = origin.getZ();
+        int minY = Math.max(mc.world.getBottomY(), oy - 12);
+        int maxY = Math.min(mc.world.getTopYInclusive(), oy + 12);
+        int radSq = rad * rad;
+        int chunkRad = (rad + 15) >> 4;
+        int centerCx = ox >> 4;
+        int centerCz = oz >> 4;
+
         BlockPos best = null;
         double bestDist = Double.MAX_VALUE;
-        for (int dx = -rad; dx <= rad; dx++) {
-            for (int dy = -12; dy <= 12; dy++) {
-                for (int dz = -rad; dz <= rad; dz++) {
-                    BlockPos pos = origin.add(dx, dy, dz);
-                    if (lootedChests.contains(pos) || ignoredChests.containsKey(pos)) continue;
-                    if (!isChestBlock(mc.world.getBlockState(pos).getBlock())) continue;
-                    double d = origin.getSquaredDistance(pos);
-                    if (d < bestDist) {
-                        bestDist = d;
-                        best = pos;
+        BlockPos.Mutable mutable = new BlockPos.Mutable();
+        for (int cx = centerCx - chunkRad; cx <= centerCx + chunkRad; cx++) {
+            for (int cz = centerCz - chunkRad; cz <= centerCz + chunkRad; cz++) {
+                if (!mc.world.getChunkManager().isChunkLoaded(cx, cz)) continue;
+                WorldChunk chunk = mc.world.getChunkManager().getWorldChunk(cx, cz);
+                if (chunk == null) continue;
+                ChunkSection[] sections = chunk.getSectionArray();
+                int baseX = cx << 4;
+                int baseZ = cz << 4;
+                for (int sIdx = 0; sIdx < sections.length; sIdx++) {
+                    ChunkSection section = sections[sIdx];
+                    if (section.isEmpty()) continue;
+                    int sectionY = ChunkSectionPos.getBlockCoord(chunk.sectionIndexToCoord(sIdx));
+                    if (sectionY > maxY || sectionY + 15 < minY) continue;
+                    if (!section.hasAny(state -> isChestBlock(state.getBlock()))) continue;
+                    int yStart = Math.max(sectionY, minY) - sectionY;
+                    int yEnd = Math.min(sectionY + 15, maxY) - sectionY;
+                    for (int ly = yStart; ly <= yEnd; ly++) {
+                        int wy = sectionY + ly;
+                        for (int lx = 0; lx < 16; lx++) {
+                            int wx = baseX + lx;
+                            int dx = wx - ox;
+                            if (dx * dx > radSq) continue;
+                            for (int lz = 0; lz < 16; lz++) {
+                                int wz = baseZ + lz;
+                                int dz = wz - oz;
+                                if (dx * dx + dz * dz > radSq) continue;
+                                if (!isChestBlock(section.getBlockState(lx, ly, lz).getBlock())) continue;
+                                mutable.set(wx, wy, wz);
+                                if (lootedChests.contains(mutable) || ignoredChests.containsKey(mutable)) continue;
+                                double d = origin.getSquaredDistance(mutable);
+                                if (d < bestDist) {
+                                    bestDist = d;
+                                    best = mutable.toImmutable();
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -605,6 +733,12 @@ public class AutoWarden extends ModuleStructure {
 
     @EventHandler
     public void onRender(WorldRenderEvent event) {
+        if (!silent.isValue() && aimPoint != null) {
+            PveBypass.Profile profile = PveBypass.Profile.byName(bypass.getSelected());
+            PveBypass.rotateCameraFrame(aimPoint, cameraState, aimHint, profile);
+        } else {
+            cameraState.reset();
+        }
         if (!highlight.isValue()) return;
         BlockPos t = stashing ? stashTarget : chestTarget;
         if (t != null) {

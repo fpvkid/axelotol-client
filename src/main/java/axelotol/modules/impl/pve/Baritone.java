@@ -2,11 +2,15 @@ package axelotol.modules.impl.pve;
 
 import axelotol.cmd.Chat;
 import axelotol.events.api.EventHandler;
+import axelotol.events.api.types.EventType;
 import axelotol.events.impl.ChatEvent;
 import axelotol.events.impl.InputEvent;
 import axelotol.events.impl.RotationUpdateEvent;
 import axelotol.events.impl.TickEvent;
 import axelotol.events.impl.WorldRenderEvent;
+import axelotol.modules.impl.combat.kkkshkea.Angle;
+import axelotol.modules.impl.combat.kkkshkea.AngleConnection;
+import axelotol.modules.impl.combat.kkkshkea.MathAngle;
 import axelotol.modules.module.FunctionRegister;
 import axelotol.modules.module.ModuleStructure;
 import axelotol.modules.module.category.ModuleCategory;
@@ -18,7 +22,6 @@ import axelotol.util.autobrew.AStarPathfinder;
 import axelotol.util.autobrew.BlockInteractionHelper;
 import axelotol.util.autobrew.BotMovementController;
 import axelotol.util.autobrew.BotMovementController.MoveResult;
-import axelotol.util.inventory.InventoryUtils;
 import axelotol.util.render.Render3D;
 import axelotol.util.timer.StopWatch;
 import net.minecraft.block.Block;
@@ -28,10 +31,16 @@ import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.registry.Registries;
 import net.minecraft.util.Hand;
 import net.minecraft.util.Identifier;
+import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
+import net.minecraft.util.math.ChunkSectionPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.RaycastContext;
+import net.minecraft.world.chunk.ChunkSection;
+import net.minecraft.world.chunk.WorldChunk;
 
 import java.util.List;
 import java.util.Locale;
@@ -53,8 +62,12 @@ public class Baritone extends ModuleStructure {
     public final BooleanSetting chatPrefix = new BooleanSetting("Команды #", "Перехватывать #goto, #mine, #follow, #stop в чате")
             .setValue(true);
 
-    public final BooleanSetting smoothRotate = new BooleanSetting("Плавная ротация", "Поворачивать камеру к цели и пути")
+    public final BooleanSetting smoothRotate = new BooleanSetting("Плавная ротация", "Поворачивать к цели и пути")
             .setValue(true);
+
+    public final BooleanSetting silent = new BooleanSetting("Сайлент", "Серверная наводка без поворота камеры")
+            .setValue(true)
+            .visible(smoothRotate::isValue);
 
     public final BooleanSetting avoidDanger = new BooleanSetting("Обход лавы", "Не подходить к лаве и огню")
             .setValue(true);
@@ -65,17 +78,20 @@ public class Baritone extends ModuleStructure {
     private final BotMovementController movement = new BotMovementController();
     private final StopWatch actionTimer = new StopWatch();
     private final StopWatch repathTimer = new StopWatch();
+    private final PveBypass.CameraState cameraState = new PveBypass.CameraState();
 
     private GoalType goal = GoalType.NONE;
     private BlockPos targetPos;
     private Block targetBlock;
     private String followName;
     private BlockPos miningPos;
+    private Vec3d aimPoint;
+    private PveBypass.AimHint aimHint = PveBypass.AimHint.TRACK;
     private long nextDelayMs = 100L;
 
     public Baritone() {
         super();
-        settings(bypass, chatPrefix, smoothRotate, avoidDanger, renderPath);
+        settings(bypass, chatPrefix, smoothRotate, silent, avoidDanger, renderPath);
     }
 
     public static Baritone getInstance() {
@@ -139,9 +155,14 @@ public class Baritone extends ModuleStructure {
         this.targetBlock = null;
         this.followName = null;
         this.miningPos = null;
+        this.aimPoint = null;
+        this.cameraState.reset();
         movement.halt();
         if (mc.interactionManager != null) {
             mc.interactionManager.cancelBlockBreaking();
+        }
+        if (AngleConnection.INSTANCE.isControlledBy(this)) {
+            AngleConnection.INSTANCE.release(this);
         }
         Chat.info("Baritone: остановлен.");
     }
@@ -152,8 +173,13 @@ public class Baritone extends ModuleStructure {
         if (mc.interactionManager != null) {
             mc.interactionManager.cancelBlockBreaking();
         }
+        if (AngleConnection.INSTANCE.isControlledBy(this)) {
+            AngleConnection.INSTANCE.release(this);
+        }
         goal = GoalType.NONE;
         miningPos = null;
+        aimPoint = null;
+        cameraState.reset();
     }
 
     @EventHandler
@@ -236,28 +262,61 @@ public class Baritone extends ModuleStructure {
         if (goal == GoalType.NONE) return;
         BlockPos walkTarget = miningPos != null ? miningPos : targetPos;
         if (walkTarget == null) return;
+        PveBypass.Profile profile = PveBypass.Profile.byName(bypass.getSelected());
         if (miningPos != null && mc.player != null) {
-            PveBypass.Profile profile = PveBypass.Profile.byName(bypass.getSelected());
-            if (mc.player.getEyePos().squaredDistanceTo(Vec3d.ofCenter(miningPos)) <= profile.reach * profile.reach) {
+            Vec3d spot = BlockInteractionHelper.findVisibleSpot(miningPos);
+            if (spot != null && mc.player.getEyePos().squaredDistanceTo(spot) <= profile.reach * profile.reach) {
                 return;
             }
         }
-        PveBypass.applyMovementOrWalk(movement, walkTarget, event);
+        PveBypass.applyMovementOrWalk(movement, walkTarget, profile, event);
     }
 
     @EventHandler
     public void onRotation(RotationUpdateEvent event) {
-        if (mc.player == null || mc.world == null || goal == GoalType.NONE) return;
-        if (!smoothRotate.isValue()) return;
+        if (event.getType() != EventType.PRE || mc.player == null || mc.world == null) return;
+        if (goal == GoalType.NONE || !smoothRotate.isValue()) {
+            aimPoint = null;
+            if (AngleConnection.INSTANCE.isControlledBy(this)) {
+                AngleConnection.INSTANCE.release(this);
+            }
+            return;
+        }
         PveBypass.Profile profile = PveBypass.Profile.byName(bypass.getSelected());
 
         if (miningPos != null) {
             Vec3d spot = BlockInteractionHelper.findVisibleSpot(miningPos);
-            PveBypass.rotateTo(spot != null ? spot : Vec3d.ofCenter(miningPos), profile, this);
-        } else if (movement.isActive() && !movement.getPath().isEmpty()) {
-            List<BlockPos> path = movement.getPath();
-            BlockPos next = path.get(Math.min(path.size() - 1, 1));
-            PveBypass.rotateTo(Vec3d.ofCenter(next).add(0, 0.5, 0), profile, this);
+            if (spot != null && mc.player.getEyePos().squaredDistanceTo(spot) <= profile.reach * profile.reach) {
+                aimPoint = spot;
+                aimHint = PveBypass.AimHint.PRECISION;
+                if (silent.isValue()) {
+                    PveBypass.rotateTo(spot, miningPos, PveBypass.AimHint.PRECISION, profile, this);
+                } else if (AngleConnection.INSTANCE.isControlledBy(this)) {
+                    AngleConnection.INSTANCE.release(this);
+                }
+                return;
+            }
+        }
+        if (movement.isActive() && !movement.getPath().isEmpty()) {
+            Vec3d walkLook = PveBypass.getWalkLookPoint(movement, miningPos != null ? miningPos : targetPos);
+            aimPoint = walkLook;
+            aimHint = PveBypass.AimHint.TRACK;
+            if (silent.isValue()) {
+                if (walkLook != null) {
+                    PveBypass.rotateTo(walkLook, "walk", PveBypass.AimHint.TRACK, profile, this);
+                } else {
+                    PveBypass.holdSilent(this, profile);
+                }
+            } else if (AngleConnection.INSTANCE.isControlledBy(this)) {
+                AngleConnection.INSTANCE.release(this);
+            }
+        } else {
+            aimPoint = null;
+            if (silent.isValue()) {
+                PveBypass.holdSilent(this, profile);
+            } else if (AngleConnection.INSTANCE.isControlledBy(this)) {
+                AngleConnection.INSTANCE.release(this);
+            }
         }
     }
 
@@ -330,12 +389,17 @@ public class Baritone extends ModuleStructure {
                     mc.interactionManager.cancelBlockBreaking();
                 }
             } else {
-                double distSq = mc.player.getEyePos().squaredDistanceTo(Vec3d.ofCenter(miningPos));
-                if (distSq <= profile.reach * profile.reach) {
+                Vec3d spot = BlockInteractionHelper.findVisibleSpot(miningPos);
+                if (spot != null && mc.player.getEyePos().squaredDistanceTo(spot) <= profile.reach * profile.reach) {
                     movement.halt();
                     PveBypass.selectBestTool(state);
+                    BlockHitResult serverHit = raycastTarget(AngleConnection.INSTANCE.getServerAngle(), miningPos, profile.reach);
+                    if (smoothRotate.isValue() && !isBreakAimReady(miningPos, spot, serverHit, profile)) {
+                        return;
+                    }
+                    Direction face = serverHit != null ? serverHit.getSide() : BlockInteractionHelper.resolveFace(miningPos, spot);
                     if (mc.interactionManager != null) {
-                        mc.interactionManager.updateBlockBreakingProgress(miningPos, Direction.UP);
+                        mc.interactionManager.updateBlockBreakingProgress(miningPos, face);
                         mc.player.swingHand(Hand.MAIN_HAND);
                     }
                     return;
@@ -357,20 +421,84 @@ public class Baritone extends ModuleStructure {
         movement.tick(profile.reach - 0.5);
     }
 
+    private BlockHitResult raycastTarget(Angle angle, BlockPos target, double reach) {
+        if (angle == null || mc.player == null || mc.world == null) return null;
+        Vec3d eyes = mc.player.getEyePos();
+        Vec3d end = eyes.add(angle.toVector().multiply(reach));
+        BlockHitResult hit = mc.world.raycast(new RaycastContext(
+                eyes, end, RaycastContext.ShapeType.OUTLINE, RaycastContext.FluidHandling.NONE, mc.player));
+        if (hit != null && hit.getType() == HitResult.Type.BLOCK && hit.getBlockPos().equals(target)) {
+            return hit;
+        }
+        return null;
+    }
+
+    private boolean isBreakAimReady(BlockPos target, Vec3d spot, BlockHitResult serverHit, PveBypass.Profile profile) {
+        Angle server = AngleConnection.INSTANCE.getServerAngle();
+        if (server == null) return false;
+        Angle active = silent.isValue() ? AngleConnection.INSTANCE.getRotation() : MathAngle.cameraAngle();
+        if (silent.isValue() && !AngleConnection.INSTANCE.isControlledBy(this)) {
+            return false;
+        }
+        if (profile.smoothRotate) {
+            return serverHit != null && raycastTarget(active, target, profile.reach) != null;
+        }
+        Angle desired = MathAngle.calculateAngle(spot);
+        return AngleConnection.computeRotationDifference(desired, server) <= profile.settleDeg
+                && AngleConnection.computeRotationDifference(desired, active) <= profile.settleDeg;
+    }
+
     private BlockPos findNearestBlock(Block block, int radius) {
         BlockPos origin = mc.player.getBlockPos();
+        int ox = origin.getX();
+        int oy = origin.getY();
+        int oz = origin.getZ();
+        int minY = Math.max(mc.world.getBottomY(), oy - 16);
+        int maxY = Math.min(mc.world.getTopYInclusive(), oy + 16);
+        int radSq = radius * radius;
+        int chunkRad = (radius + 15) >> 4;
+        int centerCx = ox >> 4;
+        int centerCz = oz >> 4;
+
         BlockPos best = null;
         double bestDist = Double.MAX_VALUE;
-        for (int dx = -radius; dx <= radius; dx++) {
-            for (int dy = -16; dy <= 16; dy++) {
-                for (int dz = -radius; dz <= radius; dz++) {
-                    BlockPos pos = origin.add(dx, dy, dz);
-                    if (!mc.world.getBlockState(pos).isOf(block)) continue;
-                    if (avoidDanger.isValue() && isNearLava(pos)) continue;
-                    double d = origin.getSquaredDistance(pos);
-                    if (d < bestDist) {
-                        bestDist = d;
-                        best = pos;
+        BlockPos.Mutable mutable = new BlockPos.Mutable();
+        for (int cx = centerCx - chunkRad; cx <= centerCx + chunkRad; cx++) {
+            for (int cz = centerCz - chunkRad; cz <= centerCz + chunkRad; cz++) {
+                if (!mc.world.getChunkManager().isChunkLoaded(cx, cz)) continue;
+                WorldChunk chunk = mc.world.getChunkManager().getWorldChunk(cx, cz);
+                if (chunk == null) continue;
+                ChunkSection[] sections = chunk.getSectionArray();
+                int baseX = cx << 4;
+                int baseZ = cz << 4;
+                for (int sIdx = 0; sIdx < sections.length; sIdx++) {
+                    ChunkSection section = sections[sIdx];
+                    if (section.isEmpty()) continue;
+                    int sectionY = ChunkSectionPos.getBlockCoord(chunk.sectionIndexToCoord(sIdx));
+                    if (sectionY > maxY || sectionY + 15 < minY) continue;
+                    if (!section.hasAny(state -> state.isOf(block))) continue;
+                    int yStart = Math.max(sectionY, minY) - sectionY;
+                    int yEnd = Math.min(sectionY + 15, maxY) - sectionY;
+                    for (int ly = yStart; ly <= yEnd; ly++) {
+                        int wy = sectionY + ly;
+                        for (int lx = 0; lx < 16; lx++) {
+                            int wx = baseX + lx;
+                            int dx = wx - ox;
+                            if (dx * dx > radSq) continue;
+                            for (int lz = 0; lz < 16; lz++) {
+                                int wz = baseZ + lz;
+                                int dz = wz - oz;
+                                if (dx * dx + dz * dz > radSq) continue;
+                                if (!section.getBlockState(lx, ly, lz).isOf(block)) continue;
+                                mutable.set(wx, wy, wz);
+                                if (avoidDanger.isValue() && isNearLava(mutable)) continue;
+                                double d = origin.getSquaredDistance(mutable);
+                                if (d < bestDist) {
+                                    bestDist = d;
+                                    best = mutable.toImmutable();
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -389,6 +517,12 @@ public class Baritone extends ModuleStructure {
 
     @EventHandler
     public void onRender(WorldRenderEvent event) {
+        if (goal != GoalType.NONE && smoothRotate.isValue() && !silent.isValue() && aimPoint != null) {
+            PveBypass.Profile profile = PveBypass.Profile.byName(bypass.getSelected());
+            PveBypass.rotateCameraFrame(aimPoint, cameraState, aimHint, profile);
+        } else {
+            cameraState.reset();
+        }
         if (!renderPath.isValue() || goal == GoalType.NONE) return;
         List<BlockPos> path = movement.getPath();
         int color = ColorUtil.getColor(90, 195, 255, 220);

@@ -41,6 +41,7 @@ public class KeyboardInputMixin {
         int forward = (int) KeyboardInput.getMovementMultiplier(input.forward(), input.backward());
         int sideways = (int) KeyboardInput.getMovementMultiplier(input.left(), input.right());
         MoveInput corrected = MoveInput.rotate(forward, sideways, mc.player.getYaw(), angle.getYaw());
+        boolean allowSprint = input.sprint() && corrected.forward() > 0;
         return new PlayerInput(
                 corrected.forward() > 0,
                 corrected.forward() < 0,
@@ -48,6 +49,6 @@ public class KeyboardInputMixin {
                 corrected.sideways() < 0,
                 input.jump(),
                 input.sneak(),
-                input.sprint());
+                allowSprint);
     }
 }
