@@ -682,6 +682,13 @@ public class ChorusFarmer extends ModuleStructure {
                     PveBypass.rotateTo(currentShotSolution.angle, aimBlock, aimHint, profile, this);
                 } else {
                     releaseRotation();
+                    if (mc.player != null) {
+                        Angle cur = MathAngle.cameraAngle();
+                        float dyaw = MathHelper.wrapDegrees(currentShotSolution.angle.getYaw() - cur.getYaw());
+                        float dpitch = currentShotSolution.angle.getPitch() - cur.getPitch();
+                        mc.player.setYaw(cur.getYaw() + MathHelper.clamp(dyaw, -12f, 12f));
+                        mc.player.setPitch(MathHelper.clamp(cur.getPitch() + MathHelper.clamp(dpitch, -10f, 10f), -89.5f, 89.5f));
+                    }
                 }
             } else {
                 updateWalkLook(AimMode.SHOOT, profile, shootStandTarget != null ? shootStandTarget : shootTarget);
@@ -929,7 +936,8 @@ public class ChorusFarmer extends ModuleStructure {
                 invalidateShotCache();
                 movement.halt();
                 treeScanTimer.setMs(TREE_SCAN_INTERVAL_MS);
-            } else if (!meleeUnreachableUntil.containsKey(shootTarget)
+            } else if (!holdingUse
+                    && !meleeUnreachableUntil.containsKey(shootTarget)
                     && findBlockVisibleSpot(shootTarget, mc.player.getEyePos(), reach, false) != null) {
                 // Если до цветка уже достаём топором — переключаемся с лука на топор
                 cancelBowUse();
@@ -989,7 +997,7 @@ public class ChorusFarmer extends ModuleStructure {
         }
 
         // 1. РУБКА ТОПОРОМ (доступный цветок хоруса ИЛИ корень куста без цветов)
-        if (breakTarget != null) {
+        if (breakTarget != null && !holdingUse) {
             cancelBowUse();
             clearDropTarget();
             placeSoilTarget = null;
@@ -1166,6 +1174,9 @@ public class ChorusFarmer extends ModuleStructure {
                     ? MathHelper.clamp(Math.max(targetDrawTicks, mc.player.getItemUseTime()), targetDrawTicks, 20)
                     : targetDrawTicks;
             ShotSolution solution = solveBowShotCached(mc.player.getEyePos(), shootTarget, activeDrawTicks, maxBowDist, now);
+            if (solution == null && holdingUse && currentShotSolution != null) {
+                solution = currentShotSolution;
+            }
             if (solution != null) {
                 currentShotSolution = solution;
                 shootStandTarget = null;
@@ -1211,7 +1222,9 @@ public class ChorusFarmer extends ModuleStructure {
 
                 bowDrawTicks++;
                 int usedTicks = Math.max(bowDrawTicks, mc.player.getItemUseTime());
-                if (usedTicks >= targetDrawTicks && isShotAimReady(solution, cfg)) {
+                boolean relaxedAim = bowDrawTicks >= targetDrawTicks + 12;
+                boolean aimReady = isShotAimReady(solution, cfg, relaxedAim);
+                if (usedTicks >= targetDrawTicks && aimReady) {
                     if (shootTarget == null
                             || mc.world.getBlockState(shootTarget).getBlock() != Blocks.CHORUS_FLOWER) {
                         cancelBowUse();
@@ -1238,7 +1251,7 @@ public class ChorusFarmer extends ModuleStructure {
                     currentShotSolution = null;
                     invalidateShotCache();
                     treeScanTimer.setMs(TREE_SCAN_INTERVAL_MS);
-                } else if (bowDrawTicks > targetDrawTicks + 25) {
+                } else if (bowDrawTicks > targetDrawTicks + 35) {
                     cancelBowUse();
                     ignoredUntil.put(shootTarget, now + 10_000L);
                     shootTarget = null;
@@ -1878,17 +1891,17 @@ public class ChorusFarmer extends ModuleStructure {
         return null;
     }
 
-    private boolean isShotAimReady(ShotSolution solution, ServerBypassConfig cfg) {
+    private boolean isShotAimReady(ShotSolution solution, ServerBypassConfig cfg, boolean relaxed) {
+        if (solution == null) return false;
+        float tol = relaxed ? Math.max(cfg.bowAimToleranceDeg, 5.0f) : cfg.bowAimToleranceDeg;
         Angle server = AngleConnection.INSTANCE.getServerAngle();
-        if (server == null || solution == null) return false;
-        if (AngleConnection.computeRotationDifference(solution.angle, server) > cfg.bowAimToleranceDeg) {
-            return false;
-        }
         if (silent.isValue()) {
-            return AngleConnection.INSTANCE.isControlledBy(this)
-                    && AngleConnection.computeRotationDifference(solution.angle, AngleConnection.INSTANCE.getRotation()) <= cfg.bowAimToleranceDeg;
+            if (server == null) return false;
+            return AngleConnection.computeRotationDifference(solution.angle, server) <= tol
+                    && AngleConnection.INSTANCE.isControlledBy(this)
+                    && AngleConnection.computeRotationDifference(solution.angle, AngleConnection.INSTANCE.getRotation()) <= tol;
         }
-        return AngleConnection.computeRotationDifference(solution.angle, MathAngle.cameraAngle()) <= cfg.bowAimToleranceDeg;
+        return AngleConnection.computeRotationDifference(solution.angle, MathAngle.cameraAngle()) <= tol;
     }
 
     private void handleBreakNavigation(boolean breakingFlower, double reach, long now) {
