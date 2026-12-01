@@ -338,6 +338,7 @@ public abstract class MinecraftClientMixin {
     @Inject(method = "tick", at = @At("TAIL"))
     private void tickProfileAvatarCache(CallbackInfo ci) {
         axelotol.util.discord.DiscordRPC.getInstance().tickRpc();
+        axelotol.modules.impl.misc.Duplicate.applyStartupSlotIfPresent();
     }
 
     @Inject(method = "reloadResources()Ljava/util/concurrent/CompletableFuture;", at = @At("HEAD"))

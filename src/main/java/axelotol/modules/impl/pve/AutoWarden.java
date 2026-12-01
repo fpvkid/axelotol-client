@@ -143,6 +143,10 @@ public class AutoWarden extends ModuleStructure {
             .value("Сложить в Эндер-сундук", "Ждать на спавне")
             .selected("Сложить в Эндер-сундук");
 
+    public final SelectSetting zoneMode = new SelectSetting("Зона", "Режим определения Спавн / Данж Вардена")
+            .value("Авто", "Данж Вардена", "Спавн")
+            .selected("Авто");
+
     public final TextSetting returnCommand = new TextSetting("Команда возврата", "Команда ТП на Вардена после ЭЧ (напр. /home или /warp)")
             .setText("/home");
 
@@ -215,7 +219,7 @@ public class AutoWarden extends ModuleStructure {
     public AutoWarden() {
         super();
         settings(bypass, silent, lootMode, reactionSpeed, autoInvis, autoEat, autoLeave, ignorePlayers, leaveCommand, enemyRadius, leaveHp,
-                spawnAction, returnCommand, typeSpeed, radius, autoSneak, wardenReaction, wardenSafeDist, highlight);
+                spawnAction, zoneMode, returnCommand, typeSpeed, radius, autoSneak, wardenReaction, wardenSafeDist, highlight);
     }
 
     public static AutoWarden getInstance() {
@@ -741,6 +745,15 @@ public class AutoWarden extends ModuleStructure {
     }
 
     private LocationZone detectLocationZone() {
+        String mode = zoneMode.getSelected();
+        if ("Данж Вардена".equals(mode)) {
+            cachedZone = LocationZone.WARDEN_DUNGEON;
+            return cachedZone;
+        }
+        if ("Спавн".equals(mode)) {
+            cachedZone = LocationZone.SPAWN;
+            return cachedZone;
+        }
         if (mc.player == null || mc.world == null) return LocationZone.UNKNOWN;
         if (!zoneScanTimer.finished(400L)) {
             return cachedZone;
@@ -751,13 +764,13 @@ public class AutoWarden extends ModuleStructure {
         ScoreboardObjective sidebar = scoreboard.getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR);
         if (sidebar != null) {
             String title = sidebar.getDisplayName().getString().toLowerCase(Locale.ROOT);
-            if (title.contains("спавн") || title.contains("spawn")) {
+            if (title.contains("спавн") || title.contains("spawn") || title.contains("лобби") || title.contains("lobby")) {
                 cachedZone = LocationZone.SPAWN;
                 return cachedZone;
             }
             for (ScoreboardEntry entry : scoreboard.getScoreboardEntries(sidebar)) {
                 String line = (entry.name() != null ? entry.name().getString() : entry.owner()).toLowerCase(Locale.ROOT);
-                if (line.contains("спавн") || line.contains("spawn")) {
+                if (line.contains("спавн") || line.contains("spawn") || line.contains("лобби") || line.contains("lobby")) {
                     cachedZone = LocationZone.SPAWN;
                     return cachedZone;
                 }
@@ -768,7 +781,7 @@ public class AutoWarden extends ModuleStructure {
             }
         }
 
-        if (!mc.world.getEntitiesByClass(WardenEntity.class, mc.player.getBoundingBox().expand(96), e -> e.isAlive()).isEmpty()) {
+        if (!mc.world.getEntitiesByClass(WardenEntity.class, mc.player.getBoundingBox().expand(128), e -> e.isAlive()).isEmpty()) {
             cachedZone = LocationZone.WARDEN_DUNGEON;
             return cachedZone;
         }
@@ -785,12 +798,15 @@ public class AutoWarden extends ModuleStructure {
         int maxCz = (oz + 110) >> 4;
         boolean foundSculk = false;
         boolean foundEnderChest = false;
+        boolean foundTimedChest = false;
         for (int cx = minCx; cx <= maxCx; cx++) {
             for (int cz = minCz; cz <= maxCz; cz++) {
                 if (!mc.world.getChunkManager().isChunkLoaded(cx, cz)) continue;
                 WorldChunk chunk = mc.world.getChunkManager().getWorldChunk(cx, cz);
                 if (chunk == null) continue;
                 ChunkSection[] sections = chunk.getSectionArray();
+                int baseX = cx << 4;
+                int baseZ = cz << 4;
                 for (int sIdx = 0; sIdx < sections.length; sIdx++) {
                     ChunkSection section = sections[sIdx];
                     if (section.isEmpty()) continue;
@@ -802,14 +818,31 @@ public class AutoWarden extends ModuleStructure {
                     if (!foundEnderChest && section.hasAny(s -> s.isOf(Blocks.ENDER_CHEST))) {
                         foundEnderChest = true;
                     }
-                    if (foundSculk) break;
+                    if (!foundTimedChest && !foundSculk && Math.abs(cx - (ox >> 4)) <= 3 && Math.abs(cz - (oz >> 4)) <= 3
+                            && section.hasAny(s -> isChestBlock(s.getBlock()))) {
+                        int yStart = Math.max(sectionY, minY) - sectionY;
+                        int yEnd = Math.min(sectionY + 15, maxY) - sectionY;
+                        for (int ly = yStart; ly <= yEnd && !foundTimedChest; ly++) {
+                            int wy = sectionY + ly;
+                            for (int lx = 0; lx < 16 && !foundTimedChest; lx++) {
+                                for (int lz = 0; lz < 16; lz++) {
+                                    if (!isChestBlock(section.getBlockState(lx, ly, lz).getBlock())) continue;
+                                    if (WardenESP.findTimerSecondsAbove(new BlockPos(baseX + lx, wy, baseZ + lz)) >= 0) {
+                                        foundTimedChest = true;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (foundSculk || foundTimedChest) break;
                 }
-                if (foundSculk) break;
+                if (foundSculk || foundTimedChest) break;
             }
-            if (foundSculk) break;
+            if (foundSculk || foundTimedChest) break;
         }
 
-        if (foundSculk) {
+        if (foundSculk || foundTimedChest) {
             cachedZone = LocationZone.WARDEN_DUNGEON;
         } else if (foundEnderChest) {
             cachedZone = LocationZone.SPAWN;
@@ -1418,8 +1451,8 @@ public class AutoWarden extends ModuleStructure {
         int ox = origin.getX();
         int oy = origin.getY();
         int oz = origin.getZ();
-        int minY = Math.max(mc.world.getBottomY(), oy - 12);
-        int maxY = Math.min(mc.world.getTopYInclusive(), oy + 12);
+        int minY = Math.max(mc.world.getBottomY(), oy - 28);
+        int maxY = Math.min(mc.world.getTopYInclusive(), oy + 28);
         int radSq = rad * rad;
         int chunkRad = (rad + 15) >> 4;
         int centerCx = ox >> 4;

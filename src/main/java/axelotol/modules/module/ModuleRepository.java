@@ -147,7 +147,8 @@ public class ModuleRepository {
             AutoMiner.class,
             AutoFish.class,
             AutoWarden.class,
-            WardenESP.class
+            WardenESP.class,
+            Duplicate.class
     );
 
     static final List<Class<? extends ModuleStructure>> HIDDEN_MODULES = List.of(

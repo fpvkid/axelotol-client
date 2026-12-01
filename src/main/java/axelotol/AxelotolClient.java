@@ -35,5 +35,6 @@ public class AxelotolClient implements ClientModInitializer {
 
         core = new Core();
         core.init();
+        axelotol.modules.impl.misc.Duplicate.applyStartupSlotIfPresent();
     }
 }
