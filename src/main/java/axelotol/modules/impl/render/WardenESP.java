@@ -273,8 +273,8 @@ public class WardenESP extends ModuleStructure {
     public static String findTimerAbove(BlockPos chestPos) {
         if (mc.world == null || chestPos == null) return null;
         Box search = new Box(
-                chestPos.getX() - 1.5, chestPos.getY() - 0.5, chestPos.getZ() - 1.5,
-                chestPos.getX() + 2.5, chestPos.getY() + 5.0, chestPos.getZ() + 2.5
+                chestPos.getX() - 2.0, chestPos.getY() - 0.5, chestPos.getZ() - 2.0,
+                chestPos.getX() + 3.0, chestPos.getY() + 6.0, chestPos.getZ() + 3.0
         );
         String bestText = null;
         double bestDist = Double.MAX_VALUE;
@@ -335,21 +335,20 @@ public class WardenESP extends ModuleStructure {
 
         if (chests.isValue()) {
             for (ChestEntry entry : foundChests) {
-                if (entry.timer == null || entry.timer.isEmpty()) continue;
-
                 Vec3d worldPos = entry.renderCenter.add(0.0, 1.15, 0.0);
                 if (!Projection.isInFrontOfCamera(worldPos)) continue;
                 Vec3d screen = Projection.worldSpaceToScreenSpace(worldPos);
                 if (screen.z <= 0.0 || screen.z >= 1.0) continue;
 
-                boolean ready = entry.seconds == 0 || isReadyText(entry.timer);
+                boolean hasTimer = entry.timer != null && !entry.timer.isEmpty();
+                boolean ready = hasTimer && (entry.seconds == 0 || isReadyText(entry.timer));
                 int accent = ready ? readyColor.getColor() : chestColor.getColor();
-                String mainText = ready ? "Открыт" : entry.timer;
+                String mainText = !hasTimer ? "Сундук" : (ready ? "Открыт" : entry.timer);
                 int dist = (int) Math.round(mc.player.getEyePos().distanceTo(entry.renderCenter));
                 String distText = showDistance.isValue() ? dist + "м" : null;
 
                 float progress = -1.0F;
-                if (showProgressBar.isValue() && entry.seconds >= 0) {
+                if (showProgressBar.isValue() && hasTimer && entry.seconds >= 0) {
                     int maxSecs = Math.max(entry.seconds, maxTimerSeen.getOrDefault(entry.pos, Math.max(entry.seconds, 30)));
                     progress = maxSecs <= 0 ? 1.0F : MathHelper.clamp(1.0F - (entry.seconds / (float) maxSecs), 0.05F, 1.0F);
                 }
