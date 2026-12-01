@@ -103,6 +103,11 @@ public class MacroRepository {
                     if (message.length() > 256) {
                         message = message.substring(0, 256);
                     }
+                    axelotol.modules.impl.misc.Macros macrosModule = axelotol.modules.impl.misc.Macros.getInstance();
+                    if (macrosModule != null && macrosModule.shouldTypeLetterByLetter()) {
+                        macrosModule.triggerMacroMessage(message);
+                        return;
+                    }
                     if (message.startsWith("/")) {
                         String cmd = message.substring(1);
                         if (cmd.length() > 256) {

@@ -1,0 +1,109 @@
+package axelotol.util.chat;
+
+import axelotol.util.timer.TimerUtil;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.screen.ChatScreen;
+import net.minecraft.client.input.CharInput;
+
+import java.util.Random;
+
+public final class HumanChatTyper {
+    private final MinecraftClient mc = MinecraftClient.getInstance();
+    private final TimerUtil timer = new TimerUtil();
+    private final Random random = new Random();
+
+    private String pendingText;
+    private int index;
+    private long nextDelayMs;
+    private String speedPreset = "Средне";
+    private Runnable onComplete;
+
+    public boolean isTyping() {
+        return pendingText != null;
+    }
+
+    public void cancel() {
+        pendingText = null;
+        index = 0;
+        onComplete = null;
+    }
+
+    public void start(String text, String speedPreset, Runnable onComplete) {
+        if (text == null || text.isBlank()) return;
+        String clean = text.length() > 256 ? text.substring(0, 256) : text;
+        this.pendingText = clean;
+        this.index = 0;
+        this.speedPreset = speedPreset == null ? "Средне" : speedPreset;
+        this.onComplete = onComplete;
+        this.timer.reset();
+        this.nextDelayMs = nextOpenChatDelayMs();
+    }
+
+    public boolean tick() {
+        if (pendingText == null) return false;
+        if (mc.player == null || mc.player.networkHandler == null) {
+            cancel();
+            return false;
+        }
+        if (mc.currentScreen == null) {
+            mc.setScreen(new ChatScreen("", false));
+            timer.reset();
+            nextDelayMs = nextOpenChatDelayMs();
+            return true;
+        }
+        if (!(mc.currentScreen instanceof ChatScreen)) {
+            return true;
+        }
+        if (!timer.finished(nextDelayMs)) {
+            return true;
+        }
+        if (index < pendingText.length()) {
+            char ch = pendingText.charAt(index++);
+            mc.currentScreen.charTyped(new CharInput(ch, 0));
+            timer.reset();
+            nextDelayMs = (index >= pendingText.length()) ? nextEnterDelayMs() : nextCharDelayMs();
+            return true;
+        }
+
+        String finished = pendingText;
+        Runnable callback = onComplete;
+        cancel();
+        mc.setScreen(null);
+        if (finished.startsWith("/")) {
+            String cmd = finished.substring(1);
+            if (!cmd.isEmpty()) {
+                mc.player.networkHandler.sendChatCommand(cmd);
+            }
+        } else {
+            mc.player.networkHandler.sendChatMessage(finished);
+        }
+        if (callback != null) {
+            callback.run();
+        }
+        return true;
+    }
+
+    private long nextOpenChatDelayMs() {
+        return switch (speedPreset) {
+            case "Медленно" -> 75L + random.nextInt(45);
+            case "Быстро" -> 15L + random.nextInt(20);
+            default -> 40L + random.nextInt(30);
+        };
+    }
+
+    private long nextCharDelayMs() {
+        return switch (speedPreset) {
+            case "Медленно" -> 80L + random.nextInt(45);
+            case "Быстро" -> 14L + random.nextInt(15);
+            default -> 38L + random.nextInt(28);
+        };
+    }
+
+    private long nextEnterDelayMs() {
+        return switch (speedPreset) {
+            case "Медленно" -> 60L + random.nextInt(40);
+            case "Быстро" -> 12L + random.nextInt(16);
+            default -> 30L + random.nextInt(25);
+        };
+    }
+}
