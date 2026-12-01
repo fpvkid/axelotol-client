@@ -144,9 +144,8 @@ public class AutoWarden extends ModuleStructure {
             .value("Сложить в Эндер-сундук", "Ждать на спавне")
             .selected("Сложить в Эндер-сундук");
 
-    public final TextSetting returnCommand = new TextSetting("Команда возврата", "Команда возврата на Вардена после ЭЧ (напр. /home)")
-            .setText("/home")
-            .visible(() -> "Сложить в Эндер-сундук".equals(spawnAction.getSelected()));
+    public final TextSetting returnCommand = new TextSetting("Команда возврата", "Команда ТП на Вардена после ЭЧ (напр. /home или /warp)")
+            .setText("/home");
 
     public final SelectSetting typeSpeed = new SelectSetting("Печать команд", "Скорость набора команд /spawn и возврата по буквам")
             .value("Медленно", "Средне", "Быстро")
@@ -778,12 +777,12 @@ public class AutoWarden extends ModuleStructure {
         int ox = origin.getX();
         int oy = origin.getY();
         int oz = origin.getZ();
-        int minY = Math.max(mc.world.getBottomY(), oy - 12);
-        int maxY = Math.min(mc.world.getTopYInclusive(), oy + 12);
-        int minCx = (ox - 24) >> 4;
-        int maxCx = (ox + 24) >> 4;
-        int minCz = (oz - 24) >> 4;
-        int maxCz = (oz + 24) >> 4;
+        int minY = Math.max(mc.world.getBottomY(), oy - 20);
+        int maxY = Math.min(mc.world.getTopYInclusive(), oy + 20);
+        int minCx = (ox - 56) >> 4;
+        int maxCx = (ox + 56) >> 4;
+        int minCz = (oz - 56) >> 4;
+        int maxCz = (oz + 56) >> 4;
         boolean foundSculk = false;
         boolean foundEnderChest = false;
         for (int cx = minCx; cx <= maxCx; cx++) {
@@ -1410,6 +1409,11 @@ public class AutoWarden extends ModuleStructure {
     }
 
     private BlockPos findBestChest(int rad) {
+        LocationZone zone = detectLocationZone();
+        if (zone == LocationZone.SPAWN) {
+            return null;
+        }
+        boolean requireTimer = zone != LocationZone.WARDEN_DUNGEON;
         BlockPos origin = mc.player.getBlockPos();
         int ox = origin.getX();
         int oy = origin.getY();
@@ -1454,6 +1458,7 @@ public class AutoWarden extends ModuleStructure {
                                 mutable.set(wx, wy, wz);
                                 if (lootedChests.contains(mutable) || ignoredChests.containsKey(mutable)) continue;
                                 int timerSecs = WardenESP.findTimerSecondsAbove(mutable);
+                                if (requireTimer && timerSecs < 0) continue;
                                 double dist = Math.sqrt(origin.getSquaredDistance(mutable));
                                 // Открытые сундуки всегда в приоритете; среди закрытых берём с меньшим таймером
                                 double score = (timerSecs > 0 ? 10_000.0 + timerSecs * 25.0 : 0.0) + dist;
@@ -1528,7 +1533,7 @@ public class AutoWarden extends ModuleStructure {
     }
 
     private boolean isChestBlock(Block b) {
-        return b == Blocks.CHEST || b == Blocks.TRAPPED_CHEST || b == Blocks.BARREL;
+        return b == Blocks.CHEST || b == Blocks.TRAPPED_CHEST;
     }
 
     private WardenEntity findNearestWarden() {
