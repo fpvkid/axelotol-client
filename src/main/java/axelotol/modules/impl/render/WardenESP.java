@@ -113,6 +113,29 @@ public class WardenESP extends ModuleStructure {
         }
     }
 
+    private static final java.util.regex.Pattern TIMER_MM_SS = java.util.regex.Pattern.compile("(\\d{1,2}):(\\d{2})");
+    private static final java.util.regex.Pattern TIMER_SECS = java.util.regex.Pattern.compile("(\\d+)\\s*(?:с|сек|s)\\b");
+
+    public static int findTimerSecondsAbove(BlockPos chestPos) {
+        String timer = findTimerAbove(chestPos);
+        if (timer == null) return -1;
+        String lower = timer.toLowerCase();
+        if (lower.contains("открыт") || lower.contains("готов") || lower.contains("00:00")) {
+            return 0;
+        }
+        java.util.regex.Matcher mmss = TIMER_MM_SS.matcher(timer);
+        if (mmss.find()) {
+            int mins = Integer.parseInt(mmss.group(1));
+            int secs = Integer.parseInt(mmss.group(2));
+            return mins * 60 + secs;
+        }
+        java.util.regex.Matcher sec = TIMER_SECS.matcher(lower);
+        if (sec.find()) {
+            return Integer.parseInt(sec.group(1));
+        }
+        return lower.contains("закрыт") ? 30 : -1;
+    }
+
     public static String findTimerAbove(BlockPos chestPos) {
         if (mc.world == null || chestPos == null) return null;
         Box search = new Box(
