@@ -6,8 +6,10 @@ import axelotol.events.api.EventHandler;
 import axelotol.events.api.EventManager;
 import axelotol.events.impl.KeyEvent;
 import axelotol.events.impl.TickEvent;
+import axelotol.screens.hud.NotificationCenter;
 import axelotol.util.chat.HumanChatTyper;
 import axelotol.util.config.impl.macro.MacroConfig;
+import axelotol.util.string.KeyHelper;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -121,6 +123,8 @@ public class MacroRepository {
                     if (message.length() > 256) {
                         message = message.substring(0, 256);
                     }
+                    String keyLabel = macro.key() >= 0 ? KeyHelper.getKeyName(macro.key()).toLowerCase() : "-";
+                    NotificationCenter.get().info("Macros: \"" + macro.name() + "\" [" + keyLabel + "]", 2200L);
                     if (macro.letterByLetter()) {
                         typer.start(message, macro.speed(), null);
                         return;
