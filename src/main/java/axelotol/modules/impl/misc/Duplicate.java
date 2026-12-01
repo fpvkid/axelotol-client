@@ -27,9 +27,9 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 @FunctionRegister(
-        name = "Дупликейт",
+        name = "Duplicate",
         category = ModuleCategory.MISC,
-        description = "Запускает от 2 до 10 окон Minecraft и раскладывает их по экрану для одновременной игры"
+        description = "Дупликейт — запускает от 2 до 10 окон Minecraft и раскладывает их по экрану для одновременной игры"
 )
 public class Duplicate extends ModuleStructure {
     public static final String PROP_SLOT = "axelotol.dup.slot";
