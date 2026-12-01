@@ -98,9 +98,9 @@ public class AutoWarden extends ModuleStructure {
             .selected("Средний")
             .preview(AutoWarden::lootPreviewFor);
 
-    public final SliderSettings reactionSpeed = new SliderSettings("Скорость реакции", "Скорость реакции и лута сундуков (%)")
-            .range(40, 150)
-            .setValue(100);
+    public final SliderSettings reactionSpeed = new SliderSettings("Скорость реакции", "Задержка реакции и базовый интервал лута (мс)")
+            .range(80, 450)
+            .setValue(180);
 
     public final BooleanSetting autoInvis = new BooleanSetting("Авто-инвиз", "Пить или кидать зелье невидимости")
             .setValue(true);
@@ -520,8 +520,8 @@ public class AutoWarden extends ModuleStructure {
                 lastContainerSyncId = handler.syncId;
                 lastClickedSlot = -1;
                 actionTimer.reset();
-                // Человеческая задержка реакции на только что открытый сундук (масштабируется настройкой)
-                nextDelayMs = scaleByReactionSpeed(240L + random.nextInt(155));
+                // Человеческая задержка реакции на только что открытый сундук (в мс)
+                nextDelayMs = Math.round(reactionSpeed.getValue() * (1.15 + random.nextDouble() * 0.45));
                 return;
             }
             if (!PveBypass.isMovementCleanForInv()) {
@@ -1309,15 +1309,10 @@ public class AutoWarden extends ModuleStructure {
             dist = Math.hypot((toSlot % 9) - (fromSlot % 9), (toSlot / 9) - (fromSlot / 9));
         }
         double gauss = MathHelper.clamp(0.5 + random.nextGaussian() * 0.22, 0.0, 1.0);
-        long base = Math.max(profile.minDelayMs + 30L, 145L) + Math.round(gauss * 95.0);
-        long travel = Math.round(dist * (14.0 + random.nextDouble() * 9.0));
-        long microPause = random.nextInt(10) == 0 ? 80L + random.nextInt(90) : 0L;
-        return scaleByReactionSpeed(base + travel + microPause);
-    }
-
-    private long scaleByReactionSpeed(long delayMs) {
-        double mul = 100.0 / Math.max(40.0, reactionSpeed.getValue());
-        return Math.max(45L, Math.round(delayMs * mul));
+        long base = Math.max(45L, Math.round(reactionSpeed.getValue())) + Math.round((gauss - 0.5) * 60.0);
+        long travel = Math.round(dist * (12.0 + random.nextDouble() * 8.0));
+        long microPause = random.nextInt(10) == 0 ? 75L + random.nextInt(85) : 0L;
+        return Math.max(45L, base + travel + microPause);
     }
 
     private long nextHumanDelay(PveBypass.Profile profile) {
