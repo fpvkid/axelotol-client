@@ -172,7 +172,7 @@ public class ChorusFarmer extends ModuleStructure {
             String key = selected == null ? "" : selected.toLowerCase(Locale.ROOT);
             if (key.contains("funtime") || key.contains("spooky") || key.contains("ft")) {
                 return new ServerBypassConfig(
-                        4.25, 2.8F, 0.95F, true,
+                        4.25, 2.8F, 1.35F, true,
                         55L, 95L,
                         85L, 135L,
                         220L, 340L,
@@ -183,7 +183,7 @@ public class ChorusFarmer extends ModuleStructure {
             }
             if (key.contains("holy") || key.contains("really") || key.contains("rw") || key.contains("hw")) {
                 return new ServerBypassConfig(
-                        4.20, 2.5F, 0.95F, true,
+                        4.20, 2.5F, 1.30F, true,
                         65L, 105L,
                         95L, 150L,
                         250L, 380L,
@@ -194,7 +194,7 @@ public class ChorusFarmer extends ModuleStructure {
             }
             if (key.contains("matrix") || key.contains("intave") || key.contains("polar")) {
                 return new ServerBypassConfig(
-                        4.18, 2.3F, 0.90F, true,
+                        4.18, 2.3F, 1.25F, true,
                         75L, 120L,
                         110L, 170L,
                         280L, 420L,
@@ -205,7 +205,7 @@ public class ChorusFarmer extends ModuleStructure {
             }
             if (key.contains("grim") || key.contains("vulcan") || key.contains("ncp") || key.contains("aac") || key.contains("spartan")) {
                 return new ServerBypassConfig(
-                        4.25, 2.6F, 0.95F, true,
+                        4.25, 2.6F, 1.35F, true,
                         60L, 95L,
                         90L, 140L,
                         230L, 360L,
@@ -215,7 +215,7 @@ public class ChorusFarmer extends ModuleStructure {
                 );
             }
             return new ServerBypassConfig(
-                    4.35, 3.4F, 1.15F, false,
+                    4.35, 3.4F, 1.50F, false,
                     45L, 75L,
                     70L, 110L,
                     180L, 280L,
@@ -1290,13 +1290,13 @@ public class ChorusFarmer extends ModuleStructure {
                         }
                         shootStandTarget = null;
                     } else {
-                        ignoredUntil.put(shootTarget, now + 15_000L);
+                        ignoredUntil.put(shootTarget, now + 3_000L);
                         shootTarget = null;
                         shootStandTarget = null;
                     }
                 } else if (moveResult == MoveResult.STUCK || moveResult == MoveResult.UNREACHABLE) {
                     movement.halt();
-                    ignoredUntil.put(shootTarget, now + 15_000L);
+                    ignoredUntil.put(shootTarget, now + 4_000L);
                     shootTarget = null;
                     shootStandTarget = null;
                 }

@@ -167,7 +167,7 @@ public final class PveBypass {
             boolean precision = activeHint == AimHint.PRECISION;
             boolean onBox = diffDeg <= 4.5f;
 
-            float waveScale = precision ? (diffDeg < 3.0f ? 0.04f : 0.14f) : (onBox ? 0.35f : 0.22f);
+            float waveScale = precision ? (diffDeg < 2.0f ? 0.0f : 0.12f) : (onBox ? 0.35f : 0.22f);
             smoothW *= waveScale;
             smoothH *= waveScale;
 
