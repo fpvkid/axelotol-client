@@ -83,7 +83,7 @@ public class AutoWarden extends ModuleStructure {
         AT_SPAWN_WAIT
     }
 
-    private static final long CHEST_COOLDOWN_MS = 30_500L;
+    private static final long CHEST_CLICK_GRACE_MS = 2_000L;
     private static final long SPAWN_TP_WARMUP_RETRY_MS = 9_000L;
 
     public final SelectSetting bypass = new SelectSetting("Обход", "Античит-профиль сервера")
@@ -504,8 +504,8 @@ public class AutoWarden extends ModuleStructure {
         // 7. Открытый контейнер (лут данжа или ЭЧ на спавне)
         if (mc.currentScreen instanceof GenericContainerScreen && mc.player.currentScreenHandler instanceof GenericContainerScreenHandler handler) {
             if (phase == BotPhase.LOOTING) {
-                // На FunTime открытие GUI сундука накладывает 30с КД
-                chestCooldownUntil = Math.max(chestCooldownUntil, now + CHEST_COOLDOWN_MS);
+                // Страховочное окно на приход BossBar PvP-режима после открытия сундука
+                chestCooldownUntil = Math.max(chestCooldownUntil, now + CHEST_CLICK_GRACE_MS);
             }
             if (!actionTimer.finished(nextDelayMs)) return;
             int containerSlots = handler.getRows() * 9;
@@ -698,7 +698,7 @@ public class AutoWarden extends ModuleStructure {
 
     private void syncCooldownFromBossBar(long now) {
         if (Network.isPvp() || hasCooldownBossBar()) {
-            chestCooldownUntil = Math.max(chestCooldownUntil, now + 1_200L);
+            chestCooldownUntil = Math.max(chestCooldownUntil, now + 600L);
         }
     }
 
@@ -775,8 +775,8 @@ public class AutoWarden extends ModuleStructure {
                 mc.interactionManager.interactBlock(mc.player, Hand.MAIN_HAND, hit);
                 mc.player.swingHand(Hand.MAIN_HAND);
                 if (dungeonChest) {
-                    // Засчитываем КД сразу при клике по сундуку
-                    chestCooldownUntil = Math.max(chestCooldownUntil, System.currentTimeMillis() + CHEST_COOLDOWN_MS);
+                    // Короткое окно ожидания пакета BossBar PvP-режима сразу после клика
+                    chestCooldownUntil = Math.max(chestCooldownUntil, System.currentTimeMillis() + CHEST_CLICK_GRACE_MS);
                 }
             }
         } else {
