@@ -28,7 +28,7 @@ import axelotol.util.math.TaskPriority;
 
 import java.util.concurrent.ThreadLocalRandom;
 
-@FunctionRegister(name = "AimBot", category = ModuleCategory.COMBAT, description = "Плавная наводка прицела на цель с обходами серверов")
+@FunctionRegister(name = "AimAssist", category = ModuleCategory.COMBAT, description = "Плавная наводка прицела на цель с обходами серверов")
 public class AimBot extends ModuleStructure {
 
     private final SelectSetting bypass = new SelectSetting("Обход", "Профиль обхода античита")
@@ -64,7 +64,7 @@ public class AimBot extends ModuleStructure {
     private final BooleanSetting silent = new BooleanSetting("Сайлент", "Только серверная наводка без поворота камеры")
             .setValue(false);
 
-    private final RotateConstructor smoothConstructor = new RotateConstructor("AimBot") {
+    private final RotateConstructor smoothConstructor = new RotateConstructor("AimAssist") {
         @Override
         public Angle limitAngleChange(Angle currentAngle, Angle targetAngle, Vec3d vec3d, Entity entity) {
             Angle delta = MathAngle.calculateDelta(currentAngle, targetAngle);

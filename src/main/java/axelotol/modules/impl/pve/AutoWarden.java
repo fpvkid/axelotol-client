@@ -98,6 +98,10 @@ public class AutoWarden extends ModuleStructure {
             .selected("Средний")
             .preview(AutoWarden::lootPreviewFor);
 
+    public final SliderSettings reactionSpeed = new SliderSettings("Скорость реакции", "Скорость реакции и лута сундуков (%)")
+            .range(40, 150)
+            .setValue(100);
+
     public final BooleanSetting autoInvis = new BooleanSetting("Авто-инвиз", "Пить или кидать зелье невидимости")
             .setValue(true);
 
@@ -180,7 +184,7 @@ public class AutoWarden extends ModuleStructure {
 
     public AutoWarden() {
         super();
-        settings(bypass, silent, lootMode, autoInvis, autoEat, autoLeave, leaveAction, enemyRadius, leaveHp,
+        settings(bypass, silent, lootMode, reactionSpeed, autoInvis, autoEat, autoLeave, leaveAction, enemyRadius, leaveHp,
                 spawnAction, returnCommand, radius, autoSneak, wardenReaction, wardenSafeDist, highlight);
     }
 
@@ -516,8 +520,8 @@ public class AutoWarden extends ModuleStructure {
                 lastContainerSyncId = handler.syncId;
                 lastClickedSlot = -1;
                 actionTimer.reset();
-                // Человеческая задержка реакции на только что открытый сундук (240–390 мс)
-                nextDelayMs = 240L + random.nextInt(155);
+                // Человеческая задержка реакции на только что открытый сундук (масштабируется настройкой)
+                nextDelayMs = scaleByReactionSpeed(240L + random.nextInt(155));
                 return;
             }
             if (!PveBypass.isMovementCleanForInv()) {
@@ -1308,7 +1312,12 @@ public class AutoWarden extends ModuleStructure {
         long base = Math.max(profile.minDelayMs + 30L, 145L) + Math.round(gauss * 95.0);
         long travel = Math.round(dist * (14.0 + random.nextDouble() * 9.0));
         long microPause = random.nextInt(10) == 0 ? 80L + random.nextInt(90) : 0L;
-        return base + travel + microPause;
+        return scaleByReactionSpeed(base + travel + microPause);
+    }
+
+    private long scaleByReactionSpeed(long delayMs) {
+        double mul = 100.0 / Math.max(40.0, reactionSpeed.getValue());
+        return Math.max(45L, Math.round(delayMs * mul));
     }
 
     private long nextHumanDelay(PveBypass.Profile profile) {
