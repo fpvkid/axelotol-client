@@ -40,6 +40,7 @@ public class Duplicate extends ModuleStructure {
     private static final String LAYOUT_GRID = "Сетка";
     private static final Map<Integer, Process> SPAWNED = new ConcurrentHashMap<>();
     private static volatile boolean startupApplied;
+    private static int startupTickCount;
 
     private final SliderSettings windowCount = new SliderSettings("Количество окон", "Сколько всего окон должно работать одновременно (от 2 до 10)")
             .range(2, 10)
@@ -113,13 +114,24 @@ public class Duplicate extends ModuleStructure {
         if (mc == null || mc.getWindow() == null || mc.getWindow().getHandle() == 0) {
             return;
         }
-        startupApplied = true;
-        int total = Math.max(2, Math.min(10, Integer.getInteger(PROP_TOTAL, 2)));
-        String layout = System.getProperty(PROP_LAYOUT, "split");
+        long handle = mc.getWindow().getHandle();
+        if (GLFW.glfwGetWindowAttrib(handle, GLFW.GLFW_VISIBLE) != GLFW.GLFW_TRUE) {
+            return;
+        }
+
         if (mc.options != null) {
             mc.options.pauseOnLostFocus = false;
         }
-        mc.execute(() -> tileWindowToSlot(mc.getWindow().getHandle(), slot, total, layout));
+
+        int tick = startupTickCount++;
+        if (tick == 0 || tick == 10 || tick == 25 || tick == 50) {
+            int total = Math.max(2, Math.min(10, Integer.getInteger(PROP_TOTAL, 2)));
+            String layout = System.getProperty(PROP_LAYOUT, "split");
+            mc.execute(() -> tileWindowToSlot(handle, slot, total, layout));
+        }
+        if (tick >= 50 && mc.currentScreen != null) {
+            startupApplied = true;
+        }
     }
 
     public static boolean isChildProcess() {
@@ -405,6 +417,9 @@ public class Duplicate extends ModuleStructure {
             int finalCellW = (col == cols - 1) ? (workX + workW - cellX) : cellW;
             int finalCellH = (row == rows - 1) ? (workY + workH - cellY) : cellH;
 
+            if (GLFW.glfwGetWindowMonitor(handle) != 0) {
+                GLFW.glfwSetWindowMonitor(handle, 0, cellX, cellY, finalCellW, finalCellH, GLFW.GLFW_DONT_CARE);
+            }
             if (GLFW.glfwGetWindowAttrib(handle, GLFW.GLFW_MAXIMIZED) == GLFW.GLFW_TRUE) {
                 GLFW.glfwRestoreWindow(handle);
             }
@@ -421,6 +436,7 @@ public class Duplicate extends ModuleStructure {
             int winW = Math.max(240, finalCellW - fLeft.get(0) - fRight.get(0));
             int winH = Math.max(180, finalCellH - fTop.get(0) - fBottom.get(0));
 
+            GLFW.glfwSetWindowSize(handle, winW, winH);
             GLFW.glfwSetWindowPos(handle, winX, winY);
             GLFW.glfwSetWindowSize(handle, winW, winH);
         }
