@@ -214,8 +214,7 @@ public class Duplicate extends ModuleStructure {
         Path childGameDir = prepareChildGameDir(parentGameDir, slot);
 
         String javaExe = resolveJavaExecutable();
-        List<String> cmd = new ArrayList<>();
-        cmd.add(javaExe);
+        List<String> args = new ArrayList<>();
 
         for (String jvmArg : ManagementFactory.getRuntimeMXBean().getInputArguments()) {
             if (jvmArg.startsWith("-D" + PROP_SLOT)
@@ -226,49 +225,61 @@ public class Duplicate extends ModuleStructure {
                     || jvmArg.equals("-Xdebug")) {
                 continue;
             }
-            cmd.add(jvmArg);
+            args.add(jvmArg);
         }
 
-        cmd.add("-D" + PROP_SLOT + "=" + slot);
-        cmd.add("-D" + PROP_TOTAL + "=" + total);
-        cmd.add("-D" + PROP_LAYOUT + "=" + layout);
+        args.add("-D" + PROP_SLOT + "=" + slot);
+        args.add("-D" + PROP_TOTAL + "=" + total);
+        args.add("-D" + PROP_LAYOUT + "=" + layout);
 
         String classpath = System.getProperty("java.class.path");
         if (classpath != null && !classpath.isBlank()) {
-            cmd.add("-cp");
-            cmd.add(classpath);
+            args.add("-cp");
+            args.add(classpath);
         }
 
-        cmd.add(resolveMainClass());
+        args.add(resolveMainClass());
 
         String[] rawArgs = FabricLoader.getInstance().getLaunchArguments(true);
         boolean hasGameDir = false;
         for (int i = 0; i < rawArgs.length; i++) {
             String arg = rawArgs[i];
             if ("--gameDir".equals(arg) && i + 1 < rawArgs.length) {
-                cmd.add("--gameDir");
-                cmd.add(childGameDir.toString());
+                args.add("--gameDir");
+                args.add(childGameDir.toString());
                 hasGameDir = true;
                 i++;
             } else if ("--username".equals(arg) && i + 1 < rawArgs.length) {
-                cmd.add("--username");
+                args.add("--username");
                 String baseName = rawArgs[i + 1];
-                cmd.add(altNickname.isValue() ? buildSlotUsername(baseName, slot) : baseName);
+                args.add(altNickname.isValue() ? buildSlotUsername(baseName, slot) : baseName);
                 i++;
             } else {
-                cmd.add(arg);
+                args.add(arg);
             }
         }
         if (!hasGameDir) {
-            cmd.add("--gameDir");
-            cmd.add(childGameDir.toString());
+            args.add("--gameDir");
+            args.add(childGameDir.toString());
         }
 
-        ProcessBuilder pb = new ProcessBuilder(cmd);
+        Path argFile = childGameDir.resolve("dup_launch.args");
+        StringBuilder sb = new StringBuilder();
+        for (String token : args) {
+            sb.append(quoteArgFileToken(token)).append(System.lineSeparator());
+        }
+        Files.writeString(argFile, sb.toString(), StandardCharsets.UTF_8);
+
+        ProcessBuilder pb = new ProcessBuilder(javaExe, "@" + argFile.toAbsolutePath());
         pb.directory(childGameDir.toFile());
         pb.redirectErrorStream(true);
-        pb.redirectOutput(ProcessBuilder.Redirect.DISCARD);
+        pb.redirectOutput(childGameDir.resolve("dup_launch.log").toFile());
         return pb.start();
+    }
+
+    private static String quoteArgFileToken(String arg) {
+        String escaped = arg.replace("\\", "\\\\").replace("\"", "\\\"");
+        return "\"" + escaped + "\"";
     }
 
     private static String buildSlotUsername(String baseName, int slot) {
@@ -301,16 +312,17 @@ public class Duplicate extends ModuleStructure {
     }
 
     private static String resolveMainClass() {
-        String knot = "net.fabricmc.loader.impl.launch.knot.KnotClient";
-        try {
-            Class.forName(knot, false, Duplicate.class.getClassLoader());
-            return knot;
-        } catch (Throwable ignored) {
-            String sunCmd = System.getProperty("sun.java.command", "");
-            int space = sunCmd.indexOf(' ');
-            String first = space > 0 ? sunCmd.substring(0, space) : sunCmd;
-            return first.isBlank() ? knot : first;
+        String sunCmd = System.getProperty("sun.java.command", "");
+        int space = sunCmd.indexOf(' ');
+        String first = space > 0 ? sunCmd.substring(0, space) : sunCmd;
+        if (!first.isBlank() && !first.endsWith(".jar")) {
+            try {
+                Class.forName(first, false, Duplicate.class.getClassLoader());
+                return first;
+            } catch (Throwable ignored) {
+            }
         }
+        return "net.fabricmc.loader.impl.launch.knot.KnotClient";
     }
 
     private static Path prepareChildGameDir(Path parentGameDir, int slot) throws IOException {
