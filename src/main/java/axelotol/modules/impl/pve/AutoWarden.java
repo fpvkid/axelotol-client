@@ -127,9 +127,8 @@ public class AutoWarden extends ModuleStructure {
             .setValue(false)
             .visible(autoLeave::isValue);
 
-    public final SelectSetting leaveAction = new SelectSetting("Режим лива", "Куда уходить после спада КД")
-            .value("/spawn", "/hub")
-            .selected("/spawn");
+    public final TextSetting leaveCommand = new TextSetting("Команда лива", "Команда ухода при опасности или полном инвентаре (напр. /spawn, /hub)")
+            .setText("/spawn");
 
     public final SliderSettings enemyRadius = new SliderSettings("Дистанция врага", "На какой дистанции враг считается опасным")
             .range(6, 40)
@@ -215,7 +214,7 @@ public class AutoWarden extends ModuleStructure {
 
     public AutoWarden() {
         super();
-        settings(bypass, silent, lootMode, reactionSpeed, autoInvis, autoEat, autoLeave, ignorePlayers, leaveAction, enemyRadius, leaveHp,
+        settings(bypass, silent, lootMode, reactionSpeed, autoInvis, autoEat, autoLeave, ignorePlayers, leaveCommand, enemyRadius, leaveHp,
                 spawnAction, returnCommand, typeSpeed, radius, autoSneak, wardenReaction, wardenSafeDist, highlight);
     }
 
@@ -624,14 +623,14 @@ public class AutoWarden extends ModuleStructure {
                 return;
             }
             if (stashTarget == null || mc.world.getBlockState(stashTarget).getBlock() != Blocks.ENDER_CHEST) {
-                stashTarget = findNearestEnderChest(Math.round(radius.getValue()));
+                stashTarget = findNearestEnderChest(Math.max(Math.round(radius.getValue()), 140));
                 if (stashTarget == null) {
                     warnThrottled("Эндер-сундук на спавне не найден, жду...");
                     movement.halt();
                     return;
                 }
                 List<BlockPos> stands = AStarPathfinder.resolveStandPositions(stashTarget);
-                movement.navigateTo(stands.isEmpty() ? stashTarget : stands.get(0));
+                navigateLongRange(stands.isEmpty() ? stashTarget : stands.get(0));
             }
             interactWithBlock(stashTarget, profile, false);
             return;
@@ -717,7 +716,8 @@ public class AutoWarden extends ModuleStructure {
 
     private void sendLeaveCommand(long now) {
         if (mc.player == null || mc.player.networkHandler == null) return;
-        String cmd = "/hub".equals(leaveAction.getSelected()) ? "/hub" : "/spawn";
+        String raw = leaveCommand.getText() == null ? "" : leaveCommand.getText().trim();
+        String cmd = raw.isEmpty() ? "/spawn" : (raw.startsWith("/") ? raw : "/" + raw);
         leaveSentAt = now;
         queueHumanizedCommand(cmd, () -> leaveSentAt = System.currentTimeMillis());
     }
@@ -777,12 +777,12 @@ public class AutoWarden extends ModuleStructure {
         int ox = origin.getX();
         int oy = origin.getY();
         int oz = origin.getZ();
-        int minY = Math.max(mc.world.getBottomY(), oy - 20);
-        int maxY = Math.min(mc.world.getTopYInclusive(), oy + 20);
-        int minCx = (ox - 56) >> 4;
-        int maxCx = (ox + 56) >> 4;
-        int minCz = (oz - 56) >> 4;
-        int maxCz = (oz + 56) >> 4;
+        int minY = Math.max(mc.world.getBottomY(), oy - 32);
+        int maxY = Math.min(mc.world.getTopYInclusive(), oy + 32);
+        int minCx = (ox - 110) >> 4;
+        int maxCx = (ox + 110) >> 4;
+        int minCz = (oz - 110) >> 4;
+        int maxCz = (oz + 110) >> 4;
         boolean foundSculk = false;
         boolean foundEnderChest = false;
         for (int cx = minCx; cx <= maxCx; cx++) {
@@ -1480,8 +1480,8 @@ public class AutoWarden extends ModuleStructure {
         int ox = origin.getX();
         int oy = origin.getY();
         int oz = origin.getZ();
-        int minY = Math.max(mc.world.getBottomY(), oy - 8);
-        int maxY = Math.min(mc.world.getTopYInclusive(), oy + 8);
+        int minY = Math.max(mc.world.getBottomY(), oy - 24);
+        int maxY = Math.min(mc.world.getTopYInclusive(), oy + 24);
         int radSq = rad * rad;
         int chunkRad = (rad + 15) >> 4;
         int centerCx = ox >> 4;
