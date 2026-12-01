@@ -83,12 +83,18 @@ public class AutoSell extends ModuleStructure {
             "Отключает AutoSell, когда подходящие предметы закончились"
     ).setValue(false);
 
+    private final BooleanSetting includeArmor = new BooleanSetting(
+            "Продавать броню",
+            "Включает слоты надетой брони в режиме «Весь инвентарь»"
+    ).setValue(false).visible(() -> sellMode.isSelected(MODE_ALL));
+
     private final HumanChatTyper typer = new HumanChatTyper();
     private final TimerUtil sellTimer = new TimerUtil();
     private final TimerUtil afkTimer = new TimerUtil();
     private final Random random = new Random();
     private int afkStep;
     private int sneakTicks;
+    private int postSwapWaitTicks;
 
     public AutoSell() {
         settings(
@@ -100,7 +106,8 @@ public class AutoSell extends ModuleStructure {
                 typeSpeed,
                 antiAfk,
                 antiAfkInterval,
-                autoDisable
+                autoDisable,
+                includeArmor
         );
     }
 
@@ -111,6 +118,7 @@ public class AutoSell extends ModuleStructure {
         afkTimer.reset();
         typer.cancel();
         sneakTicks = 0;
+        postSwapWaitTicks = 0;
     }
 
     @Override
@@ -121,6 +129,7 @@ public class AutoSell extends ModuleStructure {
             mc.options.sneakKey.setPressed(false);
         }
         sneakTicks = 0;
+        postSwapWaitTicks = 0;
     }
 
     @EventHandler
@@ -143,6 +152,13 @@ public class AutoSell extends ModuleStructure {
         if (mc.currentScreen != null) {
             return;
         }
+        if (postSwapWaitTicks > 0) {
+            postSwapWaitTicks--;
+            if (postSwapWaitTicks == 0) {
+                sendSellCommand();
+            }
+            return;
+        }
         if (!sellTimer.finished((long) sellDelayMs.getValue())) {
             return;
         }
@@ -163,26 +179,34 @@ public class AutoSell extends ModuleStructure {
         }
 
         int hotbarSlot = targetSlot < 9 ? targetSlot : mc.player.getInventory().getSelectedSlot();
-        if (targetSlot >= 9) {
-            if (mc.interactionManager == null) return;
-            mc.interactionManager.clickSlot(
-                    mc.player.playerScreenHandler.syncId,
-                    targetSlot,
-                    hotbarSlot,
-                    SlotActionType.SWAP,
-                    mc.player
-            );
-        }
-
         if (mc.player.getInventory().getSelectedSlot() != hotbarSlot) {
             mc.player.getInventory().setSelectedSlot(hotbarSlot);
         }
 
-        if (mc.player.getMainHandStack().isEmpty()) {
-            sellTimer.reset();
+        if (targetSlot >= 9) {
+            if (mc.interactionManager == null) return;
+            int screenSlot = toPlayerScreenSlot(targetSlot);
+            mc.interactionManager.clickSlot(
+                    mc.player.playerScreenHandler.syncId,
+                    screenSlot,
+                    hotbarSlot,
+                    SlotActionType.SWAP,
+                    mc.player
+            );
+            postSwapWaitTicks = 2;
             return;
         }
 
+        sendSellCommand();
+    }
+
+    private void sendSellCommand() {
+        if (mc.player == null || mc.player.networkHandler == null) return;
+        String cleanPrice = sanitizePrice(price.getText());
+        if (cleanPrice.isEmpty() || mc.player.getMainHandStack().isEmpty()) {
+            sellTimer.reset();
+            return;
+        }
         String cmd = "/ah sell " + cleanPrice;
         if (humanTyping.isValue()) {
             typer.start(cmd, typeSpeed.getSelected(), sellTimer::reset);
@@ -190,6 +214,12 @@ public class AutoSell extends ModuleStructure {
             mc.player.networkHandler.sendChatCommand("ah sell " + cleanPrice);
             sellTimer.reset();
         }
+    }
+
+    private static int toPlayerScreenSlot(int invSlot) {
+        if (invSlot == 40) return 45; // offhand
+        if (invSlot >= 36 && invSlot <= 39) return 44 - invSlot; // armor: 39->5, 38->6, 37->7, 36->8
+        return invSlot; // main inventory 9..35
     }
 
     private void tickAntiAfk() {
@@ -240,6 +270,18 @@ public class AutoSell extends ModuleStructure {
             String id = Registries.ITEM.getId(stack.getItem()).toString();
             if (selectedIds.contains(id)) {
                 return slot;
+            }
+        }
+        if (sellMode.isSelected(MODE_ALL)) {
+            if (!mc.player.getInventory().getStack(40).isEmpty()) {
+                return 40;
+            }
+            if (includeArmor.isValue()) {
+                for (int slot = 36; slot <= 39; slot++) {
+                    if (!mc.player.getInventory().getStack(slot).isEmpty()) {
+                        return slot;
+                    }
+                }
             }
         }
         return -1;
