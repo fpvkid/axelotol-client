@@ -6,6 +6,8 @@ import net.minecraft.item.ItemStack;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 @Getter
@@ -31,10 +33,28 @@ public class SelectSetting extends Setting {
     }
 
     private Runnable onChange;
+    private Predicate<String> optionEditable;
+    private Consumer<String> onEditOption;
 
     public SelectSetting onChange(Runnable onChange) {
         this.onChange = onChange;
         return this;
+    }
+
+    public SelectSetting optionEditor(Predicate<String> optionEditable, Consumer<String> onEditOption) {
+        this.optionEditable = optionEditable;
+        this.onEditOption = onEditOption;
+        return this;
+    }
+
+    public boolean isOptionEditable(String option) {
+        return optionEditable != null && onEditOption != null && optionEditable.test(option);
+    }
+
+    public void editOption(String option) {
+        if (isOptionEditable(option)) {
+            onEditOption.accept(option);
+        }
     }
 
     public SelectSetting selected(String string) {

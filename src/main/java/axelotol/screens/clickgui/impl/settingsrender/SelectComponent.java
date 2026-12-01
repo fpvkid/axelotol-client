@@ -171,10 +171,22 @@ public class SelectComponent extends AbstractSettingComponent {
                     ? UiTheme.text(alpha())
                     : UiTheme.mix(UiTheme.textGhost(alpha()), UiTheme.text(alpha()), optionHovered ? 1f : 0.3f);
             float mark = layout().iconSm;
+            boolean editable = selectSetting.isOptionEditable(option);
+            float iconsWidth = (isSelected ? mark + layout().scaled(3f) : 0f)
+                    + (editable ? mark + layout().scaled(4f) : 0f);
             Ui.textClipRow(tr(option), textLeft, optionY, optionH,
-                    textRight - textLeft - (isSelected ? mark + layout().scaled(3f) : 0f),
+                    textRight - textLeft - iconsWidth,
                     nameSize(), optionColor);
 
+            if (editable) {
+                float editX = textRight - mark - (isSelected ? mark + layout().scaled(4f) : 0f);
+                boolean editHovered = optionHovered && mouseX >= editX - layout().scaled(2f)
+                        && mouseX <= editX + mark + layout().scaled(2f);
+                int editColor = editHovered
+                        ? UiTheme.accentLift(alpha())
+                        : UiTheme.mix(UiTheme.textGhost(alpha()), UiTheme.text(alpha()), optionHovered ? 0.7f : 0.35f);
+                Icon.EDIT.drawInRow(editX, optionY, optionH, mark, editColor);
+            }
             if (isSelected) {
                 Icon.CHECK.drawInRow(textRight - mark, optionY, optionH, mark, UiTheme.iconOn(alpha()));
             }
@@ -281,10 +293,22 @@ public class SelectComponent extends AbstractSettingComponent {
         float menuTop = y + rowHeight() + menuGap();
         float menuBottom = menuTop + visibleMenuHeight();
         float optionY = menuTop + menuPad() - menuScroll;
+        float textRight = menuX + menuW - layout().scaled(8f);
+        float mark = layout().iconSm;
         for (String option : selectSetting.getList()) {
             if (mouseX >= menuX && mouseX <= menuX + menuW
                     && mouseY >= menuTop && mouseY <= menuBottom
                     && mouseY >= optionY && mouseY <= optionY + optionHeight()) {
+                if (selectSetting.isOptionEditable(option)) {
+                    boolean isSelected = selectSetting.isSelected(option);
+                    float editX = textRight - mark - (isSelected ? mark + layout().scaled(4f) : 0f);
+                    if (mouseX >= editX - layout().scaled(2f) && mouseX <= editX + mark + layout().scaled(2f)) {
+                        expanded = false;
+                        menuTargetScroll = 0f;
+                        selectSetting.editOption(option);
+                        return true;
+                    }
+                }
                 selectSetting.setSelected(option);
                 expanded = false;
                 menuTargetScroll = 0f;

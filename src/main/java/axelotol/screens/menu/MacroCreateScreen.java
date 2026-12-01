@@ -5,6 +5,7 @@ import axelotol.screens.clickgui.impl.v2.Zones;
 import axelotol.screens.hud.NotificationCenter;
 import axelotol.util.render.Render2D;
 import axelotol.util.render.icon.Icon;
+import axelotol.util.repository.macro.Macro;
 import axelotol.util.repository.macro.MacroRepository;
 import axelotol.util.string.KeyHelper;
 import axelotol.util.ui.Ease;
@@ -25,7 +26,8 @@ public final class MacroCreateScreen extends Screen {
     private static final String[] SPEEDS = {"Медленно", "Средне", "Быстро"};
 
     private final Screen parent;
-    private final Runnable onCreated;
+    private final Macro editingMacro;
+    private final Runnable onSaved;
     private final GuiLayout layout = GuiLayout.preview();
     private final Zones zones = new Zones();
     private final Spring reveal = new Spring(0f, 15f);
@@ -43,10 +45,27 @@ public final class MacroCreateScreen extends Screen {
     private float x, y, w, h, scale, innerX, innerW, footerY, actionX, actionW;
     private long frame, typedAt;
 
-    public MacroCreateScreen(Screen parent, Runnable onCreated) {
-        super(Text.literal("Создание макроса"));
+    public MacroCreateScreen(Screen parent, Runnable onSaved) {
+        this(parent, null, onSaved);
+    }
+
+    public MacroCreateScreen(Screen parent, Macro editingMacro, Runnable onSaved) {
+        super(Text.literal(editingMacro == null ? "Создание макроса" : "Редактирование макроса"));
         this.parent = parent;
-        this.onCreated = onCreated;
+        this.editingMacro = editingMacro;
+        this.onSaved = onSaved;
+        if (editingMacro != null) {
+            this.macroName = editingMacro.name() == null ? "" : editingMacro.name();
+            this.macroText = editingMacro.message() == null ? "" : editingMacro.message();
+            this.boundKey = editingMacro.key();
+            this.letterByLetter = editingMacro.letterByLetter();
+            for (int i = 0; i < SPEEDS.length; i++) {
+                if (SPEEDS[i].equalsIgnoreCase(editingMacro.speed())) {
+                    this.speedIndex = i;
+                    break;
+                }
+            }
+        }
     }
 
     private float s(float value) {
@@ -87,6 +106,9 @@ public final class MacroCreateScreen extends Screen {
             zones.add("speed", i, innerX + speedTabW * i, y + s(186f), speedTabW, s(18f));
         }
 
+        if (editingMacro != null) {
+            zones.add("delete", innerX, footerY, s(56f), s(18f));
+        }
         zones.add("cancel", actionX - s(56f), footerY, s(50f), s(18f));
         zones.add("submit", actionX, footerY, actionW, s(18f));
     }
@@ -113,7 +135,8 @@ public final class MacroCreateScreen extends Screen {
             Ui.glass(x, y, w, h, layout.radiusWindow, alpha);
 
             Icon.KEYBOARD.drawInRow(innerX, y + s(4f), s(16f), layout.iconSm, UiTheme.accentLift(alpha));
-            Ui.titleRow("Создать макрос", innerX + layout.iconSm + s(5f), y + s(4f), s(16f),
+            Ui.titleRow(editingMacro == null ? "Создать макрос" : "Редактировать макрос",
+                    innerX + layout.iconSm + s(5f), y + s(4f), s(16f),
                     layout.headSize, UiTheme.text(alpha));
 
             float closeHover = zones.hover("close", zones.over(hot, "close", 0), dt);
@@ -165,11 +188,15 @@ public final class MacroCreateScreen extends Screen {
                     error.isEmpty() ? UiTheme.textFaint(alpha) : UiTheme.bad(alpha));
 
             Ui.divider(innerX, footerY - s(5f), innerW, alpha);
-            Ui.textClipRow("Tab — поле • Esc — закрыть", innerX, footerY, s(18f),
-                    actionX - s(62f) - innerX, layout.microSize, UiTheme.textGhost(alpha));
+            if (editingMacro != null) {
+                button("delete", "Удалить", null, innerX, footerY, s(56f), false, hot, dt, alpha);
+            } else {
+                Ui.textClipRow("Tab — поле • Esc — закрыть", innerX, footerY, s(18f),
+                        actionX - s(62f) - innerX, layout.microSize, UiTheme.textGhost(alpha));
+            }
 
             button("cancel", "Отмена", null, actionX - s(56f), footerY, s(50f), false, hot, dt, alpha);
-            button("submit", "Создать", Icon.CHECK, actionX, footerY, actionW, true, hot, dt, alpha);
+            button("submit", editingMacro == null ? "Создать" : "Сохранить", Icon.CHECK, actionX, footerY, actionW, true, hot, dt, alpha);
         } finally {
             Render2D.endOverlay();
         }
@@ -230,7 +257,8 @@ public final class MacroCreateScreen extends Screen {
             Ui.hover(bx, by, width, height, layout.radiusControl, alpha, hover);
         }
         int color = primary ? UiTheme.accentLift(alpha)
-                : UiTheme.mix(UiTheme.textFaint(alpha), UiTheme.text(alpha), Math.max(0.3f, hover));
+                : ("delete".equals(id) ? UiTheme.bad(alpha)
+                : UiTheme.mix(UiTheme.textFaint(alpha), UiTheme.text(alpha), Math.max(0.3f, hover)));
         String shown = Ui.clipTitle(label, width - s(10f) - (icon == null ? 0f : layout.iconSm + s(4f)), layout.metaSize);
         float total = Ui.titleWidth(shown, layout.metaSize) + (icon == null ? 0f : layout.iconSm + s(4f));
         float left = bx + (width - total) * 0.5f;
@@ -271,6 +299,14 @@ public final class MacroCreateScreen extends Screen {
             case "speed" -> {
                 if (letterByLetter && hit.arg() >= 0 && hit.arg() < SPEEDS.length) {
                     speedIndex = hit.arg();
+                }
+            }
+            case "delete" -> {
+                if (editingMacro != null) {
+                    MacroRepository.getInstance().deleteMacroAndSave(editingMacro.name());
+                    NotificationCenter.get().info("Macros: удалён \"" + editingMacro.name() + "\"", 2500L);
+                    if (onSaved != null) onSaved.run();
+                    close();
                 }
             }
             case "submit" -> submit();
@@ -371,6 +407,9 @@ public final class MacroCreateScreen extends Screen {
             name = "macro_" + idx;
         }
 
+        if (editingMacro != null) {
+            repo.deleteMacro(editingMacro.name());
+        }
         if (repo.hasMacro(name)) {
             repo.deleteMacro(name);
         }
@@ -378,9 +417,12 @@ public final class MacroCreateScreen extends Screen {
         String speed = SPEEDS[speedIndex];
         repo.addMacroAndSave(name, text, boundKey, letterByLetter, speed);
         String keyLabel = boundKey == GLFW.GLFW_KEY_UNKNOWN ? "без клавиши" : KeyHelper.getKeyName(boundKey).toLowerCase();
-        NotificationCenter.get().success("Macros: создан \"" + name + "\" [" + keyLabel + "]", 3000L);
-        if (onCreated != null) {
-            onCreated.run();
+        NotificationCenter.get().success(
+                (editingMacro == null ? "Macros: создан \"" : "Macros: обновлён \"") + name + "\" [" + keyLabel + "]",
+                3000L
+        );
+        if (onSaved != null) {
+            onSaved.run();
         }
         close();
     }

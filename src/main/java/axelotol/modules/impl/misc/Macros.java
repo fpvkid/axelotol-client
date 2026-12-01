@@ -19,7 +19,7 @@ import java.util.List;
 @FunctionRegister(
         name = "Macros",
         category = ModuleCategory.MISC,
-        description = "Создание макросов для чата/команд и печать по буквам с настройкой скорости"
+        description = "Создание и редактирование макросов для чата/команд с печатью по буквам"
 )
 public class Macros extends ModuleStructure {
     private static final String EMPTY_LABEL = "Нет макросов";
@@ -30,7 +30,7 @@ public class Macros extends ModuleStructure {
 
     private final SelectSetting savedMacros = new SelectSetting(
             "Список макросов",
-            "Все созданные макросы; нажмите «+ Создать макрос» снизу для добавления"
+            "Все созданные макросы; карандаш — редактировать, «+ Создать макрос» снизу — добавить новый"
     ).value(EMPTY_LABEL, CREATE_LABEL).selected(EMPTY_LABEL);
 
     private int lastMacroListHash = Integer.MIN_VALUE;
@@ -50,12 +50,31 @@ public class Macros extends ModuleStructure {
                 lastValidSelection = savedMacros.getSelected();
             }
         });
+        savedMacros.optionEditor(
+                option -> !EMPTY_LABEL.equals(option) && !CREATE_LABEL.equals(option),
+                this::openEditScreen
+        );
         settings(savedMacros);
         refreshMacroList(true);
     }
 
     private void openCreateScreen() {
-        mc.execute(() -> mc.setScreen(new MacroCreateScreen(mc.currentScreen, () -> refreshMacroList(true))));
+        mc.execute(() -> mc.setScreen(new MacroCreateScreen(mc.currentScreen, null, () -> refreshMacroList(true))));
+    }
+
+    private void openEditScreen(String optionLabel) {
+        Macro target = findMacroByLabel(optionLabel);
+        if (target == null) return;
+        mc.execute(() -> mc.setScreen(new MacroCreateScreen(mc.currentScreen, target, () -> refreshMacroList(true))));
+    }
+
+    private Macro findMacroByLabel(String label) {
+        for (Macro macro : MacroRepository.getInstance().getMacroList()) {
+            if (formatMacroLabel(macro).equals(label) || macro.name().equals(label)) {
+                return macro;
+            }
+        }
+        return null;
     }
 
     private void refreshMacroList(boolean force) {

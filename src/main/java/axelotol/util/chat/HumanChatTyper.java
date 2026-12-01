@@ -19,6 +19,7 @@ public final class HumanChatTyper {
     private long nextDelayMs;
     private String speedPreset = "Средне";
     private Runnable onComplete;
+    private boolean waitingToOpen;
 
     public boolean isTyping() {
         return pendingText != null;
@@ -28,6 +29,7 @@ public final class HumanChatTyper {
         pendingText = null;
         index = 0;
         onComplete = null;
+        waitingToOpen = false;
     }
 
     public void start(String text, String speedPreset, Runnable onComplete) {
@@ -37,8 +39,9 @@ public final class HumanChatTyper {
         this.index = 0;
         this.speedPreset = speedPreset == null ? "Средне" : speedPreset;
         this.onComplete = onComplete;
+        this.waitingToOpen = true;
         this.timer.reset();
-        this.nextDelayMs = nextOpenChatDelayMs();
+        this.nextDelayMs = Math.max(55L, nextOpenChatDelayMs());
     }
 
     public boolean tick() {
@@ -46,6 +49,16 @@ public final class HumanChatTyper {
         if (mc.player == null || mc.player.networkHandler == null) {
             cancel();
             return false;
+        }
+        if (waitingToOpen) {
+            if (!timer.finished(nextDelayMs)) {
+                return true;
+            }
+            waitingToOpen = false;
+            mc.setScreen(new ChatScreen("", false));
+            timer.reset();
+            nextDelayMs = nextOpenChatDelayMs();
+            return true;
         }
         if (mc.currentScreen == null) {
             mc.setScreen(new ChatScreen("", false));
