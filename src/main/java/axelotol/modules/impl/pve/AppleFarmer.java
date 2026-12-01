@@ -943,10 +943,14 @@ public class AppleFarmer extends ModuleStructure {
         if (existingSapling != null) {
             farmSpot = existingSapling;
             lastSaplingPos = existingSapling.toImmutable();
+            if (!useBoneMeal.isValue()) {
+                placeTarget = null;
+                return;
+            }
             placeTarget = existingSapling;
-            if (!useBoneMeal.isValue()) return;
 
             if (!hasItemAnywhere(Items.BONE_MEAL)) {
+                placeTarget = null;
                 if (tryStartChestRestock(Items.BONE_MEAL, rad)) return;
                 warnMissing("костной муки");
                 return;
@@ -985,6 +989,7 @@ public class AppleFarmer extends ModuleStructure {
 
         // 4. Посадка нового саженца
         if (!hasSaplingAnywhere()) {
+            placeTarget = null;
             Item wanted = switch (saplingType.getSelected()) {
                 case "Тёмный дуб" -> Items.DARK_OAK_SAPLING;
                 default -> Items.OAK_SAPLING;
@@ -1780,9 +1785,6 @@ public class AppleFarmer extends ModuleStructure {
             if (serverHit != null) {
                 if (raycastTargetWithAngle(current, target, reach) != null) {
                     return true;
-                }
-                if (requireStrictBreakHit && cfg.strictServerRaycast) {
-                    return false;
                 }
                 return AngleConnection.computeRotationDifference(MathAngle.calculateAngle(spot), current) <= cfg.aimToleranceDeg;
             }
