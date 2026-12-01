@@ -36,7 +36,9 @@ import axelotol.util.timer.StopWatch;
 import net.minecraft.block.Block;
 import net.minecraft.block.Blocks;
 import net.minecraft.client.gui.hud.ClientBossBar;
+import net.minecraft.client.gui.screen.ChatScreen;
 import net.minecraft.client.gui.screen.ingame.GenericContainerScreen;
+import net.minecraft.client.input.CharInput;
 import net.minecraft.client.world.ClientWorld;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.PotionContentsComponent;
@@ -136,6 +138,10 @@ public class AutoWarden extends ModuleStructure {
             .setText("/home")
             .visible(() -> "Сложить в Эндер-сундук".equals(spawnAction.getSelected()));
 
+    public final SelectSetting typeSpeed = new SelectSetting("Печать команд", "Скорость набора команд /spawn и возврата по буквам")
+            .value("Медленно", "Средне", "Быстро")
+            .selected("Средне");
+
     public final SliderSettings radius = new SliderSettings("Радиус сундуков", "Дистанция поиска сундуков и эндер-сундука")
             .range(8, 256)
             .setValue(48);
@@ -162,7 +168,12 @@ public class AutoWarden extends ModuleStructure {
     private final StopWatch chestStuckTimer = new StopWatch();
     private final StopWatch notifyTimer = new StopWatch();
     private final StopWatch sculkScanTimer = new StopWatch();
+    private final StopWatch typingTimer = new StopWatch();
     private final Random random = new Random();
+    private String typingCommand;
+    private int typingIndex;
+    private long nextTypeDelayMs;
+    private Runnable typingOnComplete;
     private WardenEntity cachedNearWarden;
     private int cachedWardenAge = Integer.MIN_VALUE;
     private boolean cachedSculkNear;
@@ -194,7 +205,7 @@ public class AutoWarden extends ModuleStructure {
     public AutoWarden() {
         super();
         settings(bypass, silent, lootMode, reactionSpeed, autoInvis, autoEat, autoLeave, ignorePlayers, leaveAction, enemyRadius, leaveHp,
-                spawnAction, returnCommand, radius, autoSneak, wardenReaction, wardenSafeDist, highlight);
+                spawnAction, returnCommand, typeSpeed, radius, autoSneak, wardenReaction, wardenSafeDist, highlight);
     }
 
     public static AutoWarden getInstance() {
@@ -232,6 +243,9 @@ public class AutoWarden extends ModuleStructure {
         tpOriginWorld = null;
         leaveReason = "";
         leaveForStashOnly = false;
+        typingCommand = null;
+        typingIndex = 0;
+        typingOnComplete = null;
         aimPoint = null;
         cameraState.reset();
         releaseUseKey();
@@ -445,6 +459,11 @@ public class AutoWarden extends ModuleStructure {
         // Синхронизация таймера КД с BossBar (30с PvP / КД сундука)
         syncCooldownFromBossBar(now);
 
+        // 0. Очеловеченный набор команды по буквам в чате
+        if (tickCommandTyping()) {
+            return;
+        }
+
         // 1. Завершение активного питья/еды
         if (drinkingInvis || eatingFood) {
             if (!mc.player.isUsingItem() && actionTimer.finished(250L)) {
@@ -507,7 +526,7 @@ public class AutoWarden extends ModuleStructure {
                 // Урон сбил 7с таймер телепорта — переотправляем после удара
                 leaveSentAt = 0L;
             }
-            if (!isLeaveCooldownActive(now) && (leaveSentAt == 0L || now - leaveSentAt >= SPAWN_TP_WARMUP_RETRY_MS)) {
+            if (!isLeaveCooldownActive(now) && typingCommand == null && (leaveSentAt == 0L || now - leaveSentAt >= SPAWN_TP_WARMUP_RETRY_MS)) {
                 sendLeaveCommand(now);
             }
             return;
@@ -614,7 +633,7 @@ public class AutoWarden extends ModuleStructure {
                 Chat.info("AutoWarden: вернулся в данж, продолжаю лут.");
                 return;
             }
-            if (now - returnSentAt >= SPAWN_TP_WARMUP_RETRY_MS) {
+            if (typingCommand == null && now - returnSentAt >= SPAWN_TP_WARMUP_RETRY_MS) {
                 startReturnFromSpawn(now);
             }
             return;
@@ -684,9 +703,9 @@ public class AutoWarden extends ModuleStructure {
 
     private void sendLeaveCommand(long now) {
         if (mc.player == null || mc.player.networkHandler == null) return;
-        String cmd = "/hub".equals(leaveAction.getSelected()) ? "hub" : "spawn";
-        mc.player.networkHandler.sendChatCommand(cmd);
+        String cmd = "/hub".equals(leaveAction.getSelected()) ? "/hub" : "/spawn";
         leaveSentAt = now;
+        queueHumanizedCommand(cmd, () -> leaveSentAt = System.currentTimeMillis());
     }
 
     private boolean hasTeleported() {
@@ -701,6 +720,8 @@ public class AutoWarden extends ModuleStructure {
         chestTarget = null;
         stashTarget = null;
         chestCooldownUntil = 0L;
+        typingCommand = null;
+        typingOnComplete = null;
         movement.halt();
         if ("Сложить в Эндер-сундук".equals(spawnAction.getSelected()) && hasAnyStashableLoot()) {
             phase = BotPhase.AT_SPAWN_STASH;
@@ -728,8 +749,85 @@ public class AutoWarden extends ModuleStructure {
         tpOriginPos = mc.player.getEntityPos();
         tpOriginWorld = mc.world;
         returnSentAt = now;
-        mc.player.networkHandler.sendChatCommand(cmd);
-        Chat.info("AutoWarden: возвращаюсь командой /" + cmd);
+        queueHumanizedCommand("/" + cmd, () -> {
+            returnSentAt = System.currentTimeMillis();
+            Chat.info("AutoWarden: возвращаюсь командой /" + cmd);
+        });
+    }
+
+    private void queueHumanizedCommand(String fullCommand, Runnable onComplete) {
+        if (fullCommand == null || fullCommand.isBlank() || mc.player == null) return;
+        String normalized = fullCommand.startsWith("/") ? fullCommand : "/" + fullCommand;
+        if (normalized.equals(typingCommand)) return;
+        typingCommand = normalized;
+        typingIndex = 0;
+        typingOnComplete = onComplete;
+        typingTimer.reset();
+        nextTypeDelayMs = nextOpenChatDelayMs();
+    }
+
+    private boolean tickCommandTyping() {
+        if (typingCommand == null) return false;
+        if (mc.player == null || mc.player.networkHandler == null) {
+            typingCommand = null;
+            typingOnComplete = null;
+            return false;
+        }
+        movement.halt();
+        if (mc.currentScreen == null) {
+            mc.setScreen(new ChatScreen("", false));
+            typingTimer.reset();
+            nextTypeDelayMs = nextOpenChatDelayMs();
+            return true;
+        }
+        if (!(mc.currentScreen instanceof ChatScreen)) {
+            return true;
+        }
+        if (!typingTimer.finished(nextTypeDelayMs)) {
+            return true;
+        }
+        if (typingIndex < typingCommand.length()) {
+            char ch = typingCommand.charAt(typingIndex++);
+            mc.currentScreen.charTyped(new CharInput(ch, 0));
+            typingTimer.reset();
+            nextTypeDelayMs = (typingIndex >= typingCommand.length()) ? nextEnterDelayMs() : nextCharDelayMs();
+            return true;
+        }
+        String toSend = typingCommand.startsWith("/") ? typingCommand.substring(1) : typingCommand;
+        Runnable callback = typingOnComplete;
+        typingCommand = null;
+        typingIndex = 0;
+        typingOnComplete = null;
+        mc.setScreen(null);
+        mc.player.networkHandler.sendChatCommand(toSend);
+        if (callback != null) {
+            callback.run();
+        }
+        return true;
+    }
+
+    private long nextOpenChatDelayMs() {
+        return switch (typeSpeed.getSelected()) {
+            case "Медленно" -> 140L + random.nextInt(120);
+            case "Быстро" -> 35L + random.nextInt(40);
+            default -> 75L + random.nextInt(65);
+        };
+    }
+
+    private long nextCharDelayMs() {
+        return switch (typeSpeed.getSelected()) {
+            case "Медленно" -> 110L + random.nextInt(115) + (random.nextInt(8) == 0 ? 90L : 0L);
+            case "Быстро" -> 25L + random.nextInt(40);
+            default -> 60L + random.nextInt(70) + (random.nextInt(10) == 0 ? 45L : 0L);
+        };
+    }
+
+    private long nextEnterDelayMs() {
+        return switch (typeSpeed.getSelected()) {
+            case "Медленно" -> 90L + random.nextInt(85);
+            case "Быстро" -> 20L + random.nextInt(30);
+            default -> 45L + random.nextInt(55);
+        };
     }
 
     private void syncCooldownFromBossBar(long now) {
