@@ -39,6 +39,8 @@ public final class MacroConfig extends JsonConfigUnit {
             object.addProperty("name", macro.name());
             object.addProperty("message", macro.message());
             object.addProperty("key", macro.key());
+            object.addProperty("letterByLetter", macro.letterByLetter());
+            object.addProperty("speed", macro.speed());
             array.add(object);
         }
         return array;
@@ -63,7 +65,13 @@ public final class MacroConfig extends JsonConfigUnit {
                 skipped++;
                 continue;
             }
-            macros.add(new Macro(name, message, JsonStore.optInt(object, "key", -1)));
+            macros.add(new Macro(
+                    name,
+                    message,
+                    JsonStore.optInt(object, "key", -1),
+                    JsonStore.optBoolean(object, "letterByLetter", true),
+                    JsonStore.optString(object, "speed", "Средне")
+            ));
         }
         if (skipped > 0) {
             StorageLog.warn("macros: пропущено повреждённых записей: " + skipped);

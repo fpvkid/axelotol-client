@@ -4,6 +4,8 @@ import axelotol.util.timer.TimerUtil;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.ChatScreen;
 import net.minecraft.client.input.CharInput;
+import net.minecraft.client.input.KeyInput;
+import org.lwjgl.glfw.GLFW;
 
 import java.util.Random;
 
@@ -65,17 +67,11 @@ public final class HumanChatTyper {
             return true;
         }
 
-        String finished = pendingText;
         Runnable callback = onComplete;
         cancel();
-        mc.setScreen(null);
-        if (finished.startsWith("/")) {
-            String cmd = finished.substring(1);
-            if (!cmd.isEmpty()) {
-                mc.player.networkHandler.sendChatCommand(cmd);
-            }
-        } else {
-            mc.player.networkHandler.sendChatMessage(finished);
+        mc.currentScreen.keyPressed(new KeyInput(GLFW.GLFW_KEY_ENTER, 0, 0));
+        if (mc.currentScreen instanceof ChatScreen) {
+            mc.setScreen(null);
         }
         if (callback != null) {
             callback.run();

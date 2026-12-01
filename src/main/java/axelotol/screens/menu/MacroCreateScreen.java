@@ -22,6 +22,7 @@ import org.lwjgl.glfw.GLFW;
 public final class MacroCreateScreen extends Screen {
     private static final int FIELD_NAME = 0;
     private static final int FIELD_TEXT = 1;
+    private static final String[] SPEEDS = {"Медленно", "Средне", "Быстро"};
 
     private final Screen parent;
     private final Runnable onCreated;
@@ -36,6 +37,8 @@ public final class MacroCreateScreen extends Screen {
     private boolean selectAll;
     private boolean bindingKey;
     private int boundKey = GLFW.GLFW_KEY_UNKNOWN;
+    private boolean letterByLetter = true;
+    private int speedIndex = 1; // Средне
 
     private float x, y, w, h, scale, innerX, innerW, footerY, actionX, actionW;
     private long frame, typedAt;
@@ -62,8 +65,8 @@ public final class MacroCreateScreen extends Screen {
         float vh = Render2D.getFixedScaledHeight();
         layout.update(vw, vh);
         scale = layout.s;
-        w = Math.min(vw - s(24f), s(290f));
-        h = s(206f);
+        w = Math.min(vw - s(24f), s(300f));
+        h = s(258f);
         x = (vw - w) * 0.5f;
         y = (vh - h) * 0.5f + (Ui.motion() ? (1f - reveal.get()) * s(4f) : 0f);
         innerX = x + s(12f);
@@ -77,6 +80,13 @@ public final class MacroCreateScreen extends Screen {
         zones.add("field_name", innerX, y + s(40f), innerW, s(22f));
         zones.add("field_text", innerX, y + s(82f), innerW, s(22f));
         zones.add("bind_key", innerX, y + s(124f), innerW, s(22f));
+        zones.add("toggle_typing", innerX, y + s(154f), innerW, s(18f));
+
+        float speedTabW = innerW / 3f;
+        for (int i = 0; i < 3; i++) {
+            zones.add("speed", i, innerX + speedTabW * i, y + s(186f), speedTabW, s(18f));
+        }
+
         zones.add("cancel", actionX - s(56f), footerY, s(50f), s(18f));
         zones.add("submit", actionX, footerY, actionW, s(18f));
     }
@@ -132,8 +142,26 @@ public final class MacroCreateScreen extends Screen {
                     : (boundKey == GLFW.GLFW_KEY_UNKNOWN ? UiTheme.textGhost(alpha) : UiTheme.text(alpha));
             Ui.textClipRow(keyText, innerX + s(7f), bindY, bindH, innerW - s(14f), layout.settingValueSize, keyColor);
 
-            String hint = !error.isEmpty() ? error : "Макрос будет печататься по буквам согласно настройкам Macros";
-            Ui.textClipRow(hint, innerX, y + s(153f), s(11f), innerW, layout.microSize,
+            float toggleY = y + s(154f);
+            float toggleH = s(18f);
+            float toggleHover = zones.hover("toggle_typing", zones.over(hot, "toggle_typing", 0), dt);
+            Ui.hover(innerX, toggleY, innerW, toggleH, layout.radiusControl, alpha, toggleHover * 0.5f);
+            Ui.textRow("Открывать чат (T) и печатать по буквам", innerX + s(4f), toggleY, toggleH,
+                    layout.metaSize, UiTheme.text(alpha));
+            String stateLabel = letterByLetter ? "ВКЛ" : "ВЫКЛ";
+            int stateColor = letterByLetter ? UiTheme.accentLift(alpha) : UiTheme.textGhost(alpha);
+            float stateW = Ui.titleWidth(stateLabel, layout.metaSize) + s(10f);
+            Ui.fill(innerX + innerW - stateW - s(2f), toggleY + s(2f), stateW, toggleH - s(4f), layout.radiusChip,
+                    letterByLetter ? UiTheme.accentWash(alpha, 0.25f) : UiTheme.raisedHi(alpha));
+            Ui.textCenteredRow(stateLabel, innerX + innerW - stateW - s(2f), toggleY, stateW, toggleH,
+                    layout.metaSize, stateColor);
+
+            Ui.textRow("Скорость печати", innerX, y + s(175f), s(8f), layout.metaSize,
+                    letterByLetter ? UiTheme.textDim(alpha) : UiTheme.textGhost(alpha));
+            renderSpeedTabs(hot, dt, alpha);
+
+            String hint = !error.isEmpty() ? error : "Нажмите заданную клавишу в игре — откроется чат и команда напечатается";
+            Ui.textClipRow(hint, innerX, y + s(210f), s(11f), innerW, layout.microSize,
                     error.isEmpty() ? UiTheme.textFaint(alpha) : UiTheme.bad(alpha));
 
             Ui.divider(innerX, footerY - s(5f), innerW, alpha);
@@ -144,6 +172,27 @@ public final class MacroCreateScreen extends Screen {
             button("submit", "Создать", Icon.CHECK, actionX, footerY, actionW, true, hot, dt, alpha);
         } finally {
             Render2D.endOverlay();
+        }
+    }
+
+    private void renderSpeedTabs(Zones.Zone hot, float dt, int alpha) {
+        float rowY = y + s(186f);
+        float rowH = s(18f);
+        float inset = s(1.5f);
+        float tabW = (innerW - inset * 2f) / 3f;
+        Ui.inset(innerX, rowY, innerW, rowH, layout.radiusCard, alpha);
+        float pickX = innerX + inset + tabW * speedIndex;
+        if (letterByLetter) {
+            Ui.fill(pickX, rowY + inset, tabW, rowH - inset * 2f, layout.radiusControl, UiTheme.raisedHi(alpha));
+            Ui.fill(pickX, rowY + inset, tabW, rowH - inset * 2f, layout.radiusControl, UiTheme.accentWash(alpha, 0.14f));
+        }
+        for (int i = 0; i < SPEEDS.length; i++) {
+            float hover = zones.hover("speed" + i, zones.over(hot, "speed", i), dt);
+            boolean chosen = letterByLetter && i == speedIndex;
+            int color = !letterByLetter
+                    ? UiTheme.textGhost(alpha)
+                    : (chosen ? UiTheme.text(alpha) : UiTheme.mix(UiTheme.textFaint(alpha), UiTheme.text(alpha), hover));
+            Ui.textCenteredRow(SPEEDS[i], innerX + inset + tabW * i, rowY, tabW, rowH, layout.metaSize, color);
         }
     }
 
@@ -217,6 +266,12 @@ public final class MacroCreateScreen extends Screen {
             case "bind_key" -> {
                 bindingKey = !bindingKey;
                 error = "";
+            }
+            case "toggle_typing" -> letterByLetter = !letterByLetter;
+            case "speed" -> {
+                if (letterByLetter && hit.arg() >= 0 && hit.arg() < SPEEDS.length) {
+                    speedIndex = hit.arg();
+                }
             }
             case "submit" -> submit();
         }
@@ -320,7 +375,8 @@ public final class MacroCreateScreen extends Screen {
             repo.deleteMacro(name);
         }
 
-        repo.addMacroAndSave(name, text, boundKey);
+        String speed = SPEEDS[speedIndex];
+        repo.addMacroAndSave(name, text, boundKey, letterByLetter, speed);
         String keyLabel = boundKey == GLFW.GLFW_KEY_UNKNOWN ? "без клавиши" : KeyHelper.getKeyName(boundKey).toLowerCase();
         NotificationCenter.get().success("Macros: создан \"" + name + "\" [" + keyLabel + "]", 3000L);
         if (onCreated != null) {

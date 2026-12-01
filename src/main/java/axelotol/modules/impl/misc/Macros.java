@@ -5,12 +5,9 @@ import axelotol.events.impl.TickEvent;
 import axelotol.modules.module.FunctionRegister;
 import axelotol.modules.module.ModuleStructure;
 import axelotol.modules.module.category.ModuleCategory;
-import axelotol.modules.module.setting.implement.BooleanSetting;
 import axelotol.modules.module.setting.implement.ButtonSetting;
 import axelotol.modules.module.setting.implement.SelectSetting;
-import axelotol.screens.hud.NotificationCenter;
 import axelotol.screens.menu.MacroCreateScreen;
-import axelotol.util.chat.HumanChatTyper;
 import axelotol.util.repository.macro.Macro;
 import axelotol.util.repository.macro.MacroRepository;
 import axelotol.util.string.KeyHelper;
@@ -31,108 +28,26 @@ public class Macros extends ModuleStructure {
     @Getter
     private static Macros instance;
 
-    private final BooleanSetting letterByLetter = new BooleanSetting(
-            "Печать по буквам",
-            "Печатает команды и сообщения макросов по буквам как в AutoWarden"
-    ).setValue(true);
-
-    private final SelectSetting typeSpeed = new SelectSetting(
-            "Скорость печати",
-            "Скорость набора символов: Медленно (~100 мс), Средне (~50 мс), Быстро (~20 мс)"
-    ).value("Медленно", "Средне", "Быстро")
-            .selected("Средне")
-            .visible(letterByLetter::isValue);
-
     private final ButtonSetting createMacroBtn = new ButtonSetting(
             "Создать макрос",
-            "Открывает окно создания макроса (текст, название и клавиша)"
+            "Открывает окно создания и настройки макроса (текст, клавиша, скорость печати)"
     ).setButtonName("Создать").setRunnable(this::openCreateScreen);
 
     private final SelectSetting savedMacros = new SelectSetting(
-            "Мои макросы",
-            "Список сохранённых макросов"
+            "Список макросов",
+            "Все созданные макросы (добавление и настройка скорости — в окне создания)"
     ).value(EMPTY_LABEL).selected(EMPTY_LABEL);
 
-    private final ButtonSetting runMacroBtn = new ButtonSetting(
-            "Отправить выбранный",
-            "Запускает выбранный макрос прямо сейчас"
-    ).setButtonName("Выполнить").setRunnable(this::runSelectedMacro);
-
-    private final ButtonSetting deleteMacroBtn = new ButtonSetting(
-            "Удалить выбранный",
-            "Удаляет выбранный макрос из списка"
-    ).setButtonName("Удалить").setRunnable(this::deleteSelectedMacro);
-
-    private final HumanChatTyper typer = new HumanChatTyper();
     private int lastMacroListHash = Integer.MIN_VALUE;
 
     public Macros() {
         instance = this;
-        settings(
-                letterByLetter,
-                typeSpeed,
-                createMacroBtn,
-                savedMacros,
-                runMacroBtn,
-                deleteMacroBtn
-        );
+        settings(createMacroBtn, savedMacros);
         refreshMacroList(true);
-    }
-
-    public boolean shouldTypeLetterByLetter() {
-        return isState() && letterByLetter.isValue();
-    }
-
-    public void triggerMacroMessage(String message) {
-        if (message == null || message.isEmpty()) return;
-        if (typer.isTyping()) return;
-        if (shouldTypeLetterByLetter()) {
-            typer.start(message, typeSpeed.getSelected(), null);
-        } else if (mc.player != null && mc.player.networkHandler != null) {
-            String trimmed = message.length() > 256 ? message.substring(0, 256) : message;
-            if (trimmed.startsWith("/")) {
-                mc.player.networkHandler.sendChatCommand(trimmed.substring(1));
-            } else {
-                mc.player.networkHandler.sendChatMessage(trimmed);
-            }
-        }
     }
 
     private void openCreateScreen() {
         mc.execute(() -> mc.setScreen(new MacroCreateScreen(mc.currentScreen, () -> refreshMacroList(true))));
-    }
-
-    private void runSelectedMacro() {
-        Macro macro = getSelectedMacro();
-        if (macro == null) {
-            NotificationCenter.get().warn("Macros: выберите макрос из списка", 2200L);
-            return;
-        }
-        triggerMacroMessage(macro.message());
-    }
-
-    private void deleteSelectedMacro() {
-        Macro macro = getSelectedMacro();
-        if (macro == null) {
-            NotificationCenter.get().warn("Macros: нет выбранного макроса", 2200L);
-            return;
-        }
-        MacroRepository.getInstance().deleteMacroAndSave(macro.name());
-        refreshMacroList(true);
-        NotificationCenter.get().info("Macros: удалён \"" + macro.name() + "\"", 2500L);
-    }
-
-    private Macro getSelectedMacro() {
-        String selected = savedMacros.getSelected();
-        if (selected == null || selected.isEmpty() || EMPTY_LABEL.equals(selected)) {
-            return null;
-        }
-        for (Macro macro : MacroRepository.getInstance().getMacroList()) {
-            if (selected.equals(macro.name()) || selected.equals(formatMacroLabel(macro))) {
-                return macro;
-            }
-        }
-        return null;
     }
 
     private void refreshMacroList(boolean force) {
@@ -163,19 +78,13 @@ public class Macros extends ModuleStructure {
         String keyLabel = macro.key() == GLFW.GLFW_KEY_UNKNOWN || macro.key() < 0
                 ? "-"
                 : KeyHelper.getKeyName(macro.key()).toLowerCase();
-        String msg = macro.message().length() > 20 ? macro.message().substring(0, 20) + "..." : macro.message();
-        return macro.name() + " [" + keyLabel + "] " + msg;
-    }
-
-    @Override
-    public void deactivate() {
-        super.deactivate();
-        typer.cancel();
+        String msg = macro.message().length() > 18 ? macro.message().substring(0, 18) + "..." : macro.message();
+        String speed = macro.letterByLetter() ? macro.speed() : "Мгновенно";
+        return macro.name() + " [" + keyLabel + ", " + speed + "] " + msg;
     }
 
     @EventHandler
     public void onTick(TickEvent event) {
         refreshMacroList(false);
-        typer.tick();
     }
 }

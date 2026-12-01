@@ -5,6 +5,8 @@ import net.minecraft.client.MinecraftClient;
 import axelotol.events.api.EventHandler;
 import axelotol.events.api.EventManager;
 import axelotol.events.impl.KeyEvent;
+import axelotol.events.impl.TickEvent;
+import axelotol.util.chat.HumanChatTyper;
 import axelotol.util.config.impl.macro.MacroConfig;
 
 import java.util.ArrayList;
@@ -17,6 +19,7 @@ public class MacroRepository {
     private static MacroRepository instance;
     private final List<Macro> macroList = new ArrayList<>();
     private final MinecraftClient mc = MinecraftClient.getInstance();
+    private final HumanChatTyper typer = new HumanChatTyper();
 
     public MacroRepository() {
         instance = this;
@@ -35,12 +38,21 @@ public class MacroRepository {
     }
 
     public void addMacro(String name, String message, int key) {
-        macroList.add(new Macro(name, message, key));
+        addMacro(name, message, key, true, "Средне");
+    }
+
+    public void addMacro(String name, String message, int key, boolean letterByLetter, String speed) {
+        macroList.add(new Macro(name, message, key, letterByLetter, speed == null ? "Средне" : speed));
         MacroConfig.getInstance().markDirty();
     }
 
     public void addMacroAndSave(String name, String message, int key) {
         addMacro(name, message, key);
+        MacroConfig.getInstance().save();
+    }
+
+    public void addMacroAndSave(String name, String message, int key, boolean letterByLetter, String speed) {
+        addMacro(name, message, key, letterByLetter, speed);
         MacroConfig.getInstance().save();
     }
 
@@ -91,9 +103,15 @@ public class MacroRepository {
     }
 
     @EventHandler
+    public void onTick(TickEvent event) {
+        typer.tick();
+    }
+
+    @EventHandler
     public void onKey(KeyEvent event) {
         if (mc.player == null || mc.currentScreen != null) return;
         if (event.action() != 1) return;
+        if (typer.isTyping()) return;
 
         macroList.stream()
                 .filter(macro -> macro.key() == event.key())
@@ -103,9 +121,8 @@ public class MacroRepository {
                     if (message.length() > 256) {
                         message = message.substring(0, 256);
                     }
-                    axelotol.modules.impl.misc.Macros macrosModule = axelotol.modules.impl.misc.Macros.getInstance();
-                    if (macrosModule != null && macrosModule.shouldTypeLetterByLetter()) {
-                        macrosModule.triggerMacroMessage(message);
+                    if (macro.letterByLetter()) {
+                        typer.start(message, macro.speed(), null);
                         return;
                     }
                     if (message.startsWith("/")) {
