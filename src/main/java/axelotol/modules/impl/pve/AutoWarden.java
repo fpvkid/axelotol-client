@@ -808,25 +808,25 @@ public class AutoWarden extends ModuleStructure {
 
     private long nextOpenChatDelayMs() {
         return switch (typeSpeed.getSelected()) {
-            case "Медленно" -> 140L + random.nextInt(120);
-            case "Быстро" -> 35L + random.nextInt(40);
-            default -> 75L + random.nextInt(65);
+            case "Медленно" -> 75L + random.nextInt(45);
+            case "Быстро" -> 15L + random.nextInt(20);
+            default -> 40L + random.nextInt(30);
         };
     }
 
     private long nextCharDelayMs() {
         return switch (typeSpeed.getSelected()) {
-            case "Медленно" -> 110L + random.nextInt(115) + (random.nextInt(8) == 0 ? 90L : 0L);
-            case "Быстро" -> 25L + random.nextInt(40);
-            default -> 60L + random.nextInt(70) + (random.nextInt(10) == 0 ? 45L : 0L);
+            case "Медленно" -> 80L + random.nextInt(45);
+            case "Быстро" -> 14L + random.nextInt(15);
+            default -> 38L + random.nextInt(28);
         };
     }
 
     private long nextEnterDelayMs() {
         return switch (typeSpeed.getSelected()) {
-            case "Медленно" -> 90L + random.nextInt(85);
-            case "Быстро" -> 20L + random.nextInt(30);
-            default -> 45L + random.nextInt(55);
+            case "Медленно" -> 60L + random.nextInt(40);
+            case "Быстро" -> 12L + random.nextInt(16);
+            default -> 30L + random.nextInt(25);
         };
     }
 
