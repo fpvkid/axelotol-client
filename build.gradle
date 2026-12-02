@@ -124,6 +124,7 @@ dependencies {
     include vulkanDependency
     modImplementation files('libs/baritone-meteor-1.21.11.jar')
     include files('libs/baritone-meteor-1.21.11.jar')
+    implementation files('libs/nether-pathfinder-1.4.1.jar')
     compileOnly 'org.lwjgl:lwjgl-vulkan:3.3.3'
     runtimeOnly 'org.lwjgl:lwjgl-vulkan:3.3.3'
     def nativeOs = System.getProperty('os.name').toLowerCase(java.util.Locale.ROOT)
