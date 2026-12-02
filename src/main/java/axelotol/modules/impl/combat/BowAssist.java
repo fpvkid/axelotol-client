@@ -149,7 +149,11 @@ public class BowAssist extends ModuleStructure {
             return;
         }
 
-        target = findBestTarget();
+        if (wasAiming && isStillValidTarget(target)) {
+            // Keep locked on current target while drawing/aiming so TargetESP, camera, and shot never split
+        } else {
+            target = findBestTarget();
+        }
         float projectileSpeed = resolveActiveProjectileSpeed();
         if (target == null || projectileSpeed <= 0f) {
             wasAiming = false;
@@ -217,6 +221,14 @@ public class BowAssist extends ModuleStructure {
         mc.player.setPitch(nextPitch);
     }
 
+    private boolean isStillValidTarget(LivingEntity entity) {
+        if (mc.player == null || !isValidTarget(entity)) return false;
+        double maxDist = range.getValue();
+        Vec3d eye = mc.player.getEyePos();
+        if (entity.getEntityPos().squaredDistanceTo(eye) > maxDist * maxDist) return false;
+        return walls.isValue() || canSee(eye, entity.getBoundingBox().getCenter());
+    }
+
     private boolean isHoldingBowOrCrossbow() {
         if (mc.player == null) return false;
         ItemStack main = mc.player.getMainHandStack();
@@ -229,8 +241,12 @@ public class BowAssist extends ModuleStructure {
         if (mc.player == null) return -1f;
         ItemStack active = mc.player.isUsingItem() ? mc.player.getActiveItem() : ItemStack.EMPTY;
         if (active.getItem() instanceof BowItem) {
-            float pull = BowItem.getPullProgress(mc.player.getItemUseTime());
-            return Math.max(0.85f, pull * 3.0f);
+            int useTicks = mc.player.getItemUseTime();
+            if (useTicks < 4) {
+                return 3.0f;
+            }
+            float pull = BowItem.getPullProgress(useTicks);
+            return Math.max(1.25f, pull * 3.0f);
         }
         if (active.getItem() instanceof CrossbowItem) {
             return 3.15f;
@@ -288,6 +304,13 @@ public class BowAssist extends ModuleStructure {
         float yaw = (float) MathHelper.wrapDegrees(Math.toDegrees(Math.atan2(dz, dx)) - 90.0);
         if (horiz < 0.25) {
             return MathAngle.fromVec3d(predicted.subtract(eye));
+        }
+
+        // Check if target is reachable at -45 deg; if not (e.g. partial draw at long range), fall back smoothly
+        double[] maxRangeSim = simulateArrowAtHoriz(eye, yaw, -45.0f, speed, horiz);
+        if (maxRangeSim[1] < 0.5) {
+            float directPitch = MathAngle.fromVec3d(predicted.subtract(eye)).getPitch();
+            return new Angle(yaw, MathHelper.clamp(directPitch - 12.0f, -45.0f, 80.0f));
         }
 
         // Binary search pitch in [-45°, +80°] (in MC negative pitch = aiming UP)
