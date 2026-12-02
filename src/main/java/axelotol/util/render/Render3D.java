@@ -741,6 +741,41 @@ public class Render3D implements IMinecraft {
         }
     }
 
+    public void drawShapeFilled(BlockPos blockPos, VoxelShape voxelShape, int fillColor, int outlineColor, float width, boolean depth) {
+        double ox = blockPos.getX();
+        double oy = blockPos.getY();
+        double oz = blockPos.getZ();
+        Pair<List<Box>, double[]> pair = SHAPE_OUTLINES.computeIfAbsent(voxelShape, shape -> {
+            List<Double> coords = new ArrayList<>();
+            shape.forEachEdge((minX, minY, minZ, maxX, maxY, maxZ) -> {
+                coords.add(minX);
+                coords.add(minY);
+                coords.add(minZ);
+                coords.add(maxX);
+                coords.add(maxY);
+                coords.add(maxZ);
+            });
+            double[] packed = new double[coords.size()];
+            for (int i = 0; i < packed.length; i++) {
+                packed[i] = coords.get(i);
+            }
+            return new Pair<>(shape.getBoundingBoxes(), packed);
+        });
+
+        List<Box> boxes = pair.getLeft();
+        for (int i = 0; i < boxes.size(); i++) {
+            Box b = boxes.get(i);
+            fillBoxSides(b.minX + ox, b.minY + oy, b.minZ + oz, b.maxX + ox, b.maxY + oy, b.maxZ + oz, fillColor, depth);
+        }
+
+        double[] edges = pair.getRight();
+        for (int i = 0; i + 5 < edges.length; i += 6) {
+            drawLine(edges[i] + ox, edges[i + 1] + oy, edges[i + 2] + oz,
+                    edges[i + 3] + ox, edges[i + 4] + oy, edges[i + 5] + oz,
+                    outlineColor, outlineColor, width, depth);
+        }
+    }
+
     public void drawBox(Box box, int color, float width) {
         drawBox(box, color, width, true, true, false);
     }

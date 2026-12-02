@@ -379,10 +379,18 @@ public class BlockESP extends ModuleStructure {
             return;
         }
 
-        int renderColor = ColorUtil.withAlpha(color.getColorNoAlpha(), fill ? (int) (alpha.getValue() * 255.0F) : 230);
-        float thickness = fill ? 1.15F : 1.55F;
-        for (int i = 0; i < n; i++) {
-            Render3D.drawShapeAlternative(renderPos.get(i), renderShapes.get(i), renderColor, thickness, fill, false);
+        int rgb = color.getColorNoAlpha();
+        if (fill) {
+            int fillColor = ColorUtil.withAlpha(rgb, Math.max(15, Math.min(255, Math.round(alpha.getValue() * 255.0F))));
+            int outlineColor = ColorUtil.withAlpha(rgb, 230);
+            for (int i = 0; i < n; i++) {
+                Render3D.drawShapeFilled(renderPos.get(i), renderShapes.get(i), fillColor, outlineColor, 1.35F, false);
+            }
+        } else {
+            int outlineColor = ColorUtil.withAlpha(rgb, 230);
+            for (int i = 0; i < n; i++) {
+                Render3D.drawShapeAlternative(renderPos.get(i), renderShapes.get(i), outlineColor, 1.55F, false, false);
+            }
         }
     }
 
