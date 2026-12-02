@@ -122,6 +122,8 @@ dependencies {
     modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
     modImplementation vulkanDependency
     include vulkanDependency
+    modImplementation files('libs/baritone-meteor-1.21.11.jar')
+    include files('libs/baritone-meteor-1.21.11.jar')
     compileOnly 'org.lwjgl:lwjgl-vulkan:3.3.3'
     runtimeOnly 'org.lwjgl:lwjgl-vulkan:3.3.3'
     def nativeOs = System.getProperty('os.name').toLowerCase(java.util.Locale.ROOT)
