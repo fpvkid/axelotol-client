@@ -17,7 +17,7 @@ import axelotol.events.impl.WorldRenderEvent;
 import axelotol.modules.impl.combat.kkkkk;
 import axelotol.modules.impl.combat.AimBot;
 import axelotol.modules.impl.combat.AutoCrystal;
-import axelotol.modules.impl.combat.BowAssist;
+import axelotol.modules.impl.combat.ProjectileHelper;
 import axelotol.modules.impl.combat.TriggerBot;
 import axelotol.modules.module.FunctionRegister;
 import axelotol.modules.module.ModuleStructure;
@@ -138,8 +138,8 @@ public class TargetESP extends ModuleStructure implements IMinecraft {
             target = AutoCrystal.target;
         } else if (AimBot.getInstance() != null && AimBot.getInstance().isState() && isValidTarget(AimBot.getInstance().target)) {
             target = AimBot.getInstance().target;
-        } else if (BowAssist.getInstance() != null && BowAssist.getInstance().isState() && isValidTarget(BowAssist.getInstance().target)) {
-            target = BowAssist.getInstance().target;
+        } else if (ProjectileHelper.getInstance() != null && ProjectileHelper.getInstance().isState() && isValidTarget(ProjectileHelper.getInstance().currentTarget)) {
+            target = ProjectileHelper.getInstance().currentTarget;
         } else if (TriggerBot.getInstance() != null && TriggerBot.getInstance().isState() && isValidTarget(TriggerBot.getInstance().target)) {
             target = TriggerBot.getInstance().target;
         }

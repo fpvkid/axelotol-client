@@ -1,5 +1,22 @@
 package axelotol.modules.impl.combat;
 
+import axelotol.events.api.EventHandler;
+import axelotol.events.api.types.EventType;
+import axelotol.events.impl.RotationUpdateEvent;
+import axelotol.events.impl.WorldRenderEvent;
+import axelotol.modules.impl.combat.kkkshkea.Angle;
+import axelotol.modules.impl.combat.kkkshkea.AngleConfig;
+import axelotol.modules.impl.combat.kkkshkea.AngleConnection;
+import axelotol.modules.impl.combat.kkkshkea.MathAngle;
+import axelotol.modules.module.FunctionRegister;
+import axelotol.modules.module.ModuleStructure;
+import axelotol.modules.module.category.ModuleCategory;
+import axelotol.modules.module.setting.implement.BooleanSetting;
+import axelotol.modules.module.setting.implement.MultiSelectSetting;
+import axelotol.modules.module.setting.implement.SliderSettings;
+import axelotol.util.Instance;
+import axelotol.util.math.TaskPriority;
+import axelotol.util.repository.friend.FriendUtils;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.decoration.ArmorStandEntity;
@@ -10,58 +27,95 @@ import net.minecraft.item.BowItem;
 import net.minecraft.item.CrossbowItem;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.TridentItem;
+import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.RaycastContext;
 import net.minecraft.world.World;
-import axelotol.events.api.EventHandler;
-import axelotol.events.api.types.EventType;
-import axelotol.events.impl.RotationUpdateEvent;
-import axelotol.modules.impl.combat.kkkshkea.Angle;
-import axelotol.modules.impl.combat.kkkshkea.AngleConfig;
-import axelotol.modules.impl.combat.kkkshkea.AngleConnection;
-import axelotol.modules.module.FunctionRegister;
-import axelotol.modules.module.ModuleStructure;
-import axelotol.modules.module.category.ModuleCategory;
-import axelotol.modules.module.setting.implement.MultiSelectSetting;
-import axelotol.modules.module.setting.implement.SliderSettings;
-import axelotol.util.math.TaskPriority;
-import axelotol.util.repository.friend.FriendUtils;
 
-@FunctionRegister(name = "ProjectileHelper", category = ModuleCategory.COMBAT, description = "Помогает использовать метательные предметы")
+@FunctionRegister(name = "ProjectileHelper", category = ModuleCategory.COMBAT, description = "Помогает целиться из лука, арбалета и трезубца с просчётом гравитации")
 public class ProjectileHelper extends ModuleStructure {
+    private static final double ARROW_DRAG = 0.99;
+    private static final double ARROW_GRAVITY = 0.05;
 
     private final SliderSettings searchDistance = new SliderSettings("Дистанция поиска", "Радиус поиска цели вокруг игрока")
-            .setValue(24).range(5F, 64F);
+            .range(5F, 128F)
+            .setValue(48F);
 
-    private final MultiSelectSetting targetType = new MultiSelectSetting("Тип таргета", "Фильтрует цели по типу")
+    private final SliderSettings fov = new SliderSettings("Fov", "Угол захвата цели")
+            .range(10F, 360F)
+            .setValue(120F);
+
+    private final MultiSelectSetting targetType = new MultiSelectSetting("Тип таргета", "Фильтр целей")
             .value("Players", "Mobs", "Animals", "Armor Stand")
             .selected("Players", "Mobs", "Animals");
 
-    private LivingEntity currentTarget;
+    private final BooleanSetting walls = new BooleanSetting("Сквозь стены", "Целиться в цели за стенами")
+            .setValue(false);
+
+    private final BooleanSetting silent = new BooleanSetting("Сайлент", "Серверная наводка без поворота камеры")
+            .setValue(true);
+
+    public LivingEntity currentTarget;
 
     public ProjectileHelper() {
         super();
-        settings(searchDistance, targetType);
+        settings(searchDistance, fov, targetType, walls, silent);
     }
+
+    public static ProjectileHelper getInstance() {
+        return Instance.get(ProjectileHelper.class);
+    }
+
+    @Override
+    public void deactivate() {
+        currentTarget = null;
+        if (AngleConnection.INSTANCE.isControlledBy(this)) {
+            AngleConnection.INSTANCE.release(this);
+        }
+    }
+
     public LivingEntity getTarget(World world, Iterable<Entity> entities) {
         if (mc.player == null || world == null) return null;
-        LivingEntity nearestTarget = null;
+        LivingEntity best = null;
         double maxDist = searchDistance.getValue();
-        double nearestDistSq = maxDist * maxDist;
-        Vec3d playerPos = mc.player.getEntityPos();
+        double maxDistSq = maxDist * maxDist;
+        float maxFov = fov.getValue() * 0.5f;
+        Vec3d eye = mc.player.getEyePos();
+        Angle cam = MathAngle.cameraAngle();
+        double bestScore = Double.MAX_VALUE;
 
         for (Entity entity : entities) {
             if (!(entity instanceof LivingEntity living) || !isValidTarget(living)) continue;
-            double distSq = living.getEntityPos().squaredDistanceTo(playerPos);
-            if (distSq < nearestDistSq) {
-                nearestDistSq = distSq;
-                nearestTarget = living;
+            double distSq = living.getEntityPos().squaredDistanceTo(eye);
+            if (distSq > maxDistSq) continue;
+
+            Vec3d center = living.getBoundingBox().getCenter();
+            Angle delta = MathAngle.calculateDelta(cam, MathAngle.fromVec3d(center.subtract(eye)));
+            float fovDist = (float) Math.hypot(delta.getYaw(), delta.getPitch());
+            if (fovDist > maxFov) continue;
+
+            if (!walls.isValue() && !canSee(eye, center)) continue;
+
+            double score = fovDist + Math.sqrt(distSq) * 0.25;
+            if (score < bestScore) {
+                bestScore = score;
+                best = living;
             }
         }
 
-        currentTarget = nearestTarget;
+        currentTarget = best;
         return currentTarget;
     }
+
+    private boolean canSee(Vec3d from, Vec3d to) {
+        if (mc.world == null || mc.player == null) return false;
+        HitResult result = mc.world.raycast(new RaycastContext(
+                from, to, RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, mc.player
+        ));
+        return result.getType() == HitResult.Type.MISS;
+    }
+
     private boolean isValidTarget(LivingEntity entity) {
         if (entity == null || entity == mc.player || !entity.isAlive()) return false;
         if (FriendUtils.isFriend(entity)) return false;
@@ -73,38 +127,13 @@ public class ProjectileHelper extends ModuleStructure {
         if (entity instanceof ArmorStandEntity) return targetType.isSelected("Armor Stand");
         return false;
     }
-    public Vec3d getPredictedPosition(LivingEntity target, Vec3d shooterPos, float projectileSpeed, float gravity) {
-        Vec3d targetPos = target.getEntityPos().add(0, target.getHeight() * 0.55, 0);
-        Vec3d targetVelocity = WebAura.isEntityWebbed(target)
-                ? target.getVelocity().multiply(0.15, 0.05, 0.15)
-                : target.getVelocity();
-        Vec3d delta = targetPos.subtract(shooterPos);
-
-        double a = projectileSpeed * projectileSpeed - targetVelocity.lengthSquared();
-        double b = -2 * delta.dotProduct(targetVelocity);
-        double c = -delta.lengthSquared();
-
-        double t;
-        double discriminant = b * b - 4 * a * c;
-        if (discriminant > 0 && Math.abs(a) > 1e-4) {
-            double sqrtD = Math.sqrt(discriminant);
-            double t1 = (-b + sqrtD) / (2 * a);
-            double t2 = (-b - sqrtD) / (2 * a);
-            t = Math.max(t1, t2);
-        } else {
-            t = delta.length() / Math.max(0.5f, projectileSpeed);
-        }
-        t = MathHelper.clamp(t, 0.0, 45.0);
-
-        Vec3d predicted = targetPos.add(targetVelocity.multiply(t));
-        return predicted.add(0, 0.5 * gravity * t * t, 0);
-    }
 
     @EventHandler
     public void onRotationUpdate(RotationUpdateEvent e) {
         if (mc.player == null || mc.world == null || e.getType() != EventType.PRE) return;
-        BowAssist bowAssist = BowAssist.getInstance();
-        if (bowAssist != null && bowAssist.isState()) {
+
+        ItemStack stack = resolveActiveProjectileStack();
+        if (stack.isEmpty()) {
             currentTarget = null;
             if (AngleConnection.INSTANCE.isControlledBy(this)) {
                 AngleConnection.INSTANCE.release(this);
@@ -112,16 +141,34 @@ public class ProjectileHelper extends ModuleStructure {
             return;
         }
 
-        ItemStack stack = resolveActiveProjectileStack();
-        if (stack.isEmpty()) {
-            currentTarget = null;
+        updateTarget();
+        if (currentTarget == null) {
+            if (AngleConnection.INSTANCE.isControlledBy(this)) {
+                AngleConnection.INSTANCE.release(this);
+            }
             return;
         }
 
-        updateTarget();
-        if (currentTarget != null) {
-            performAim(stack);
+        if (silent.isValue()) {
+            Angle aim = solveAimAngle(currentTarget, resolveSpeed(stack));
+            AngleConnection.INSTANCE.rotateTo(aim, AngleConfig.DEFAULT, TaskPriority.HIGH_IMPORTANCE_1, this);
+        } else if (AngleConnection.INSTANCE.isControlledBy(this)) {
+            AngleConnection.INSTANCE.release(this);
         }
+    }
+
+    @EventHandler
+    public void onRender(WorldRenderEvent e) {
+        if (silent.isValue() || mc.player == null || mc.world == null || mc.currentScreen != null) return;
+        if (currentTarget == null || !currentTarget.isAlive()) return;
+        ItemStack stack = resolveActiveProjectileStack();
+        if (stack.isEmpty()) return;
+
+        Angle desired = solveAimAngle(currentTarget, resolveSpeed(stack));
+        Angle current = MathAngle.cameraAngle();
+        Angle delta = MathAngle.calculateDelta(current, desired);
+        mc.player.setYaw(current.getYaw() + MathHelper.clamp(delta.getYaw() * 0.35f, -18f, 18f));
+        mc.player.setPitch(MathHelper.clamp(current.getPitch() + MathHelper.clamp(delta.getPitch() * 0.35f, -15f, 15f), -89.5f, 89.5f));
     }
 
     private ItemStack resolveActiveProjectileStack() {
@@ -137,41 +184,90 @@ public class ProjectileHelper extends ModuleStructure {
         if (off.getItem() instanceof CrossbowItem && CrossbowItem.isCharged(off)) return off;
         return ItemStack.EMPTY;
     }
+
     private void updateTarget() {
         if (currentTarget != null && (!isValidTarget(currentTarget)
-                || currentTarget.distanceTo(mc.player) > searchDistance.getValue())) {
+                || currentTarget.distanceTo(mc.player) > searchDistance.getValue()
+                || (!walls.isValue() && !canSee(mc.player.getEyePos(), currentTarget.getBoundingBox().getCenter())))) {
             currentTarget = null;
         }
         if (currentTarget == null) {
             currentTarget = getTarget(mc.world, mc.world.getEntities());
         }
     }
-    private void performAim(ItemStack stack) {
-        Vec3d shooterPos = mc.player.getEyePos();
-        float projectileSpeed = resolveSpeed(stack);
-        float gravity = 0.05f;
 
-        Vec3d predictedPos = getPredictedPosition(currentTarget, shooterPos, projectileSpeed, gravity);
-        double dx = predictedPos.x - shooterPos.x;
-        double dy = predictedPos.y - shooterPos.y;
-        double dz = predictedPos.z - shooterPos.z;
-        double distanceXZ = Math.sqrt(dx * dx + dz * dz);
+    private Angle solveAimAngle(LivingEntity entity, float speed) {
+        Vec3d eye = mc.player.getEyePos();
+        Vec3d targetPos = entity.getEntityPos().add(0, entity.getHeight() * 0.65, 0);
+        Vec3d vel = WebAura.isEntityWebbed(entity)
+                ? entity.getVelocity().multiply(0.15, 0.05, 0.15)
+                : entity.getVelocity();
+        double vy = entity.isOnGround() ? 0.0 : vel.y;
 
-        float yaw = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90f;
-        float pitch = (float) -Math.toDegrees(Math.atan2(dy, distanceXZ));
-
-        AngleConnection.INSTANCE.rotateTo(
-                new Angle(yaw, MathHelper.clamp(pitch, -90f, 90f)),
-                AngleConfig.DEFAULT,
-                TaskPriority.HIGH_IMPORTANCE_1,
-                this
+        double estTicks = MathHelper.clamp(eye.distanceTo(targetPos) / Math.max(0.6, speed), 1.0, 90.0);
+        Vec3d predicted = new Vec3d(
+                targetPos.x + vel.x * estTicks,
+                Math.max(entity.getY() + 0.15, targetPos.y + vy * estTicks),
+                targetPos.z + vel.z * estTicks
         );
+
+        double dx = predicted.x - eye.x;
+        double dz = predicted.z - eye.z;
+        double horiz = Math.hypot(dx, dz);
+        float yaw = (float) MathHelper.wrapDegrees(Math.toDegrees(Math.atan2(dz, dx)) - 90.0);
+        if (horiz < 0.25) {
+            return MathAngle.fromVec3d(predicted.subtract(eye));
+        }
+
+        double[] maxSim = simulateArrowAtHoriz(eye, yaw, -45.0f, speed, horiz);
+        if (maxSim[1] < 0.5) {
+            float directPitch = MathAngle.fromVec3d(predicted.subtract(eye)).getPitch();
+            return new Angle(yaw, MathHelper.clamp(directPitch - 12.0f, -45.0f, 80.0f));
+        }
+
+        float lo = -45.0f;
+        float hi = 80.0f;
+        for (int i = 0; i < 10; i++) {
+            float mid = (lo + hi) * 0.5f;
+            double[] sim = simulateArrowAtHoriz(eye, yaw, mid, speed, horiz);
+            if (sim[1] < 0.5 || sim[0] < predicted.y) {
+                hi = mid;
+            } else {
+                lo = mid;
+            }
+        }
+        return new Angle(yaw, MathHelper.clamp((lo + hi) * 0.5f, -89.5f, 89.5f));
+    }
+
+    private static double[] simulateArrowAtHoriz(Vec3d eye, float yaw, float pitch, float speed, double targetHoriz) {
+        Vec3d dir = new Angle(yaw, pitch).toVector();
+        double px = eye.x, py = eye.y, pz = eye.z;
+        double vx = dir.x * speed, vy = dir.y * speed, vz = dir.z * speed;
+        double prevPy = py, prevHoriz = 0.0;
+        for (int t = 1; t <= 120; t++) {
+            px += vx;
+            py += vy;
+            pz += vz;
+            vx *= ARROW_DRAG;
+            vy = vy * ARROW_DRAG - ARROW_GRAVITY;
+            vz *= ARROW_DRAG;
+            double curHoriz = Math.hypot(px - eye.x, pz - eye.z);
+            if (curHoriz >= targetHoriz) {
+                double frac = (targetHoriz - prevHoriz) / Math.max(1e-6, curHoriz - prevHoriz);
+                return new double[]{prevPy + (py - prevPy) * frac, 1.0};
+            }
+            prevPy = py;
+            prevHoriz = curHoriz;
+        }
+        return new double[]{py, 0.0};
     }
 
     private float resolveSpeed(ItemStack stack) {
         if (stack.getItem() instanceof BowItem) {
-            float pull = BowItem.getPullProgress(mc.player.getItemUseTime());
-            return Math.max(0.6f, pull * 3.0f);
+            int ticks = mc.player.getItemUseTime();
+            if (ticks < 4) return 3.0f;
+            float pull = BowItem.getPullProgress(ticks);
+            return Math.max(1.25f, pull * 3.0f);
         }
         if (stack.getItem() instanceof TridentItem) return 2.5f;
         return 3.15f;
