@@ -105,6 +105,7 @@ public class BowAssist extends ModuleStructure {
 
     public LivingEntity target;
     private long lastFrameNs;
+    private boolean wasAiming;
 
     public BowAssist() {
         settings(bypass, range, fov, smoothness, onlyWhenAiming, leadTarget, heightOffset, targetType, walls, moveFix, silent);
@@ -132,6 +133,7 @@ public class BowAssist extends ModuleStructure {
     private void release() {
         target = null;
         lastFrameNs = 0L;
+        wasAiming = false;
         if (AngleConnection.INSTANCE.isControlledBy(this)) {
             AngleConnection.INSTANCE.release(this);
         }
@@ -142,18 +144,25 @@ public class BowAssist extends ModuleStructure {
         if (!isState() || event.getType() != EventType.PRE) return;
         if (mc.player == null || mc.world == null) return;
 
-        float projectileSpeed = resolveActiveProjectileSpeed();
-        if (projectileSpeed <= 0f) {
+        if (!isHoldingBowOrCrossbow()) {
             release();
             return;
         }
 
         target = findBestTarget();
-        if (target == null) {
+        float projectileSpeed = resolveActiveProjectileSpeed();
+        if (target == null || projectileSpeed <= 0f) {
+            wasAiming = false;
+            lastFrameNs = System.nanoTime();
             if (AngleConnection.INSTANCE.isControlledBy(this)) {
                 AngleConnection.INSTANCE.release(this);
             }
             return;
+        }
+
+        if (!wasAiming) {
+            wasAiming = true;
+            lastFrameNs = System.nanoTime();
         }
 
         if (silent.isValue()) {
@@ -208,12 +217,20 @@ public class BowAssist extends ModuleStructure {
         mc.player.setPitch(nextPitch);
     }
 
+    private boolean isHoldingBowOrCrossbow() {
+        if (mc.player == null) return false;
+        ItemStack main = mc.player.getMainHandStack();
+        ItemStack off = mc.player.getOffHandStack();
+        return main.getItem() instanceof BowItem || main.getItem() instanceof CrossbowItem
+                || off.getItem() instanceof BowItem || off.getItem() instanceof CrossbowItem;
+    }
+
     private float resolveActiveProjectileSpeed() {
         if (mc.player == null) return -1f;
         ItemStack active = mc.player.isUsingItem() ? mc.player.getActiveItem() : ItemStack.EMPTY;
         if (active.getItem() instanceof BowItem) {
             float pull = BowItem.getPullProgress(mc.player.getItemUseTime());
-            return Math.max(0.55f, pull * 3.0f);
+            return Math.max(0.85f, pull * 3.0f);
         }
         if (active.getItem() instanceof CrossbowItem) {
             return 3.15f;
@@ -256,49 +273,98 @@ public class BowAssist extends ModuleStructure {
         }
         double vy = entity.isOnGround() ? 0.0 : vel.y;
 
-        double dist = eye.distanceTo(baseTarget);
-        double flightTicks = MathHelper.clamp(dist / Math.max(0.5, speed), 1.0, 90.0);
+        double baseDist = eye.distanceTo(baseTarget);
+        double estTicks = MathHelper.clamp(baseDist / Math.max(0.6, speed), 1.0, 90.0);
 
-        Vec3d aimTarget = baseTarget;
-        for (int iter = 0; iter < 5; iter++) {
-            Vec3d predicted = new Vec3d(
-                    baseTarget.x + vel.x * flightTicks,
-                    baseTarget.y + vy * flightTicks - (entity.isOnGround() ? 0.0 : 0.04 * flightTicks * flightTicks * 0.25),
-                    baseTarget.z + vel.z * flightTicks
-            );
-            if (predicted.y < entity.getY()) {
-                predicted = new Vec3d(predicted.x, entity.getY() + 0.15, predicted.z);
-            }
+        Vec3d predicted = new Vec3d(
+                baseTarget.x + vel.x * estTicks,
+                Math.max(entity.getY() + 0.15, baseTarget.y + vy * estTicks),
+                baseTarget.z + vel.z * estTicks
+        );
 
-            Vec3d toTarget = aimTarget.subtract(eye);
-            double horiz = Math.hypot(toTarget.x, toTarget.z);
-            if (horiz < 1e-4) {
-                return MathAngle.fromVec3d(predicted.subtract(eye));
-            }
-
-            Angle candidate = MathAngle.fromVec3d(toTarget);
-            Vec3d dir = candidate.toVector();
-
-            Vec3d simPos = eye;
-            Vec3d simVel = dir.multiply(speed);
-            int hitTick = 1;
-            for (int t = 1; t <= 110; t++) {
-                simPos = simPos.add(simVel);
-                simVel = simVel.multiply(ARROW_DRAG);
-                simVel = new Vec3d(simVel.x, simVel.y - ARROW_GRAVITY, simVel.z);
-                hitTick = t;
-                double simHoriz = Math.hypot(simPos.x - eye.x, simPos.z - eye.z);
-                if (simHoriz >= horiz) {
-                    break;
-                }
-            }
-
-            flightTicks = hitTick;
-            double errorY = predicted.y - simPos.y;
-            aimTarget = new Vec3d(predicted.x, aimTarget.y + errorY, predicted.z);
+        double dx = predicted.x - eye.x;
+        double dz = predicted.z - eye.z;
+        double horiz = Math.hypot(dx, dz);
+        float yaw = (float) MathHelper.wrapDegrees(Math.toDegrees(Math.atan2(dz, dx)) - 90.0);
+        if (horiz < 0.25) {
+            return MathAngle.fromVec3d(predicted.subtract(eye));
         }
 
-        return MathAngle.fromVec3d(aimTarget.subtract(eye));
+        // Binary search pitch in [-45°, +80°] (in MC negative pitch = aiming UP)
+        float lo = -45.0f;
+        float hi = 80.0f;
+        for (int iter = 0; iter < 11; iter++) {
+            float mid = (lo + hi) * 0.5f;
+            double[] sim = simulateArrowAtHoriz(eye, yaw, mid, speed, horiz);
+            double simY = sim[0];
+            boolean reached = sim[1] > 0.5;
+            if (!reached || simY < predicted.y) {
+                hi = mid; // aim higher (more negative pitch)
+            } else {
+                lo = mid; // aim lower
+            }
+        }
+
+        float solvedPitch = (lo + hi) * 0.5f;
+        // Re-evaluate flight ticks once with solved pitch for cleaner lead at long range
+        if (leadTarget.isValue()) {
+            double[] sim = simulateArrowAtHoriz(eye, yaw, solvedPitch, speed, horiz);
+            double refinedTicks = sim[2];
+            predicted = new Vec3d(
+                    baseTarget.x + vel.x * refinedTicks,
+                    Math.max(entity.getY() + 0.15, baseTarget.y + vy * refinedTicks),
+                    baseTarget.z + vel.z * refinedTicks
+            );
+            dx = predicted.x - eye.x;
+            dz = predicted.z - eye.z;
+            horiz = Math.hypot(dx, dz);
+            yaw = (float) MathHelper.wrapDegrees(Math.toDegrees(Math.atan2(dz, dx)) - 90.0);
+            lo = -45.0f;
+            hi = 80.0f;
+            for (int iter = 0; iter < 8; iter++) {
+                float mid = (lo + hi) * 0.5f;
+                double[] rsim = simulateArrowAtHoriz(eye, yaw, mid, speed, horiz);
+                if (rsim[1] < 0.5 || rsim[0] < predicted.y) {
+                    hi = mid;
+                } else {
+                    lo = mid;
+                }
+            }
+            solvedPitch = (lo + hi) * 0.5f;
+        }
+
+        return new Angle(yaw, MathHelper.clamp(solvedPitch, -89.5f, 89.5f));
+    }
+
+    private static double[] simulateArrowAtHoriz(Vec3d eye, float yaw, float pitch, float speed, double targetHoriz) {
+        Vec3d dir = new Angle(yaw, pitch).toVector();
+        double px = eye.x;
+        double py = eye.y;
+        double pz = eye.z;
+        double vx = dir.x * speed;
+        double vy = dir.y * speed;
+        double vz = dir.z * speed;
+
+        double prevPy = py;
+        double prevHoriz = 0.0;
+        for (int t = 1; t <= 120; t++) {
+            px += vx;
+            py += vy;
+            pz += vz;
+            vx *= ARROW_DRAG;
+            vy = vy * ARROW_DRAG - ARROW_GRAVITY;
+            vz *= ARROW_DRAG;
+
+            double curHoriz = Math.hypot(px - eye.x, pz - eye.z);
+            if (curHoriz >= targetHoriz) {
+                double frac = (targetHoriz - prevHoriz) / Math.max(1e-6, curHoriz - prevHoriz);
+                double interpY = prevPy + (py - prevPy) * frac;
+                return new double[]{interpY, 1.0, (t - 1) + frac};
+            }
+            prevPy = py;
+            prevHoriz = curHoriz;
+        }
+        return new double[]{py, 0.0, 120.0};
     }
 
     private LivingEntity findBestTarget() {
