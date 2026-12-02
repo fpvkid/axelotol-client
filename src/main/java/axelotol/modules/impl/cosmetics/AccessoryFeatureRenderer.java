@@ -114,8 +114,11 @@ public class AccessoryFeatureRenderer extends FeatureRenderer<PlayerEntityRender
         stack.push();
         getContextModel().getRootPart().applyTransform(stack);
         getContextModel().body.applyTransform(stack);
-        stack.translate(0f, 0.38f + acc.yOffset.getValue(), 0.16f + acc.zOffset.getValue());
+        stack.translate(0f, 0.36f + acc.yOffset.getValue(), 0.14f + acc.zOffset.getValue());
         stack.scale(-sc, -sc, sc);
+        if (Math.abs(model.getCenterY()) > 0.45f) {
+            stack.translate(0f, -model.getCenterY(), 0f);
+        }
         queue.submitCustom(stack, layer, (mEntry, consumer) -> {
             MatrixStack local = new MatrixStack();
             local.peek().getPositionMatrix().set(mEntry.getPositionMatrix());

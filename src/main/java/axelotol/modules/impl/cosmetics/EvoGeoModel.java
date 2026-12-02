@@ -28,6 +28,7 @@ public final class EvoGeoModel {
     private final List<Bone> roots = new ArrayList<>();
     private final Map<String, Bone> byName = new LinkedHashMap<>();
     private final Map<String, Animation> animations = new HashMap<>();
+    private float centerY;
 
     private EvoGeoModel(int texWidth, int texHeight, Identifier texture) {
         this.texWidth = Math.max(1, texWidth);
@@ -55,6 +56,10 @@ public final class EvoGeoModel {
     public float[] getBonePivot(String name) {
         Bone b = byName.get(name);
         return b != null ? b.pivot : null;
+    }
+
+    public float getCenterY() {
+        return centerY;
     }
 
     public void applyFirstPersonCameraAndView(MatrixStack matrices, String animName, float animTimeSec) {
@@ -96,10 +101,27 @@ public final class EvoGeoModel {
             EvoGeoModel model = new EvoGeoModel(tw, th, texture);
             JsonArray bonesArr = geo.getAsJsonArray("bones");
             if (bonesArr != null) {
+                float minY = Float.POSITIVE_INFINITY;
+                float maxY = Float.NEGATIVE_INFINITY;
                 for (JsonElement el : bonesArr) {
                     JsonObject bObj = el.getAsJsonObject();
                     Bone bone = parseBone(bObj, tw, th);
                     model.byName.put(bone.name, bone);
+                    JsonArray cubes = bObj.getAsJsonArray("cubes");
+                    if (cubes != null) {
+                        for (JsonElement cEl : cubes) {
+                            JsonObject cObj = cEl.getAsJsonObject();
+                            float[] o = new float[3];
+                            float[] s = new float[3];
+                            readVec3(cObj.get("origin"), o);
+                            readVec3(cObj.get("size"), s);
+                            minY = Math.min(minY, o[1]);
+                            maxY = Math.max(maxY, o[1] + s[1]);
+                        }
+                    }
+                }
+                if (minY < maxY) {
+                    model.centerY = (minY + maxY) * 0.5f / 16f;
                 }
                 for (Bone bone : model.byName.values()) {
                     if (bone.parentName != null && model.byName.containsKey(bone.parentName)) {
