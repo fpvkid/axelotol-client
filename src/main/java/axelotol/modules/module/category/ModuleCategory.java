@@ -14,6 +14,7 @@ public enum ModuleCategory {
     MISC("Misc"),
     THEME("THEME"),
     MACROS("Macros"),
+    WAYPOINTS("Waypoints"),
     ACCESSORIES("Accessories"),
     KNIVES("Knives"),
     CAPES("Capes"),

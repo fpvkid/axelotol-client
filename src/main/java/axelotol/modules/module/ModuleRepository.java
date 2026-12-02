@@ -53,6 +53,8 @@ public class ModuleRepository {
             AimBot.class,
             BowSpammer.class,
             Ambience.class,
+            Graffiti.class,
+            HandSmoke.class,
             AutoTotem.class,
             TapeMouse.class,
             ElytraHelper.class,
@@ -150,6 +152,7 @@ public class ModuleRepository {
             WardenESP.class,
             Duplicate.class,
             Macros.class,
+            Waypoints.class,
             AutoSell.class,
             MotionBlur.class,
             KnifeSkins.class

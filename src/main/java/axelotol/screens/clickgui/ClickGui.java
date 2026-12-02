@@ -22,6 +22,7 @@ import axelotol.screens.clickgui.impl.v2.ModuleRow;
 import axelotol.screens.clickgui.impl.v2.SearchField;
 import axelotol.screens.clickgui.impl.v2.MacrosPage;
 import axelotol.screens.clickgui.impl.v2.ThemePage;
+import axelotol.screens.clickgui.impl.v2.WaypointsPage;
 import axelotol.screens.hud.NotificationCenter;
 import axelotol.screens.menu.Brand;
 import axelotol.util.IMinecraft;
@@ -60,7 +61,7 @@ public class ClickGui extends Screen implements IMinecraft {
     private static final ModuleCategory[] COSMETIC_CATEGORIES = {
             ModuleCategory.CAPES, ModuleCategory.KNIVES, ModuleCategory.ACCESSORIES, ModuleCategory.PETS
     };
-    private static final ModuleCategory[] UTILS = {ModuleCategory.THEME, ModuleCategory.MACROS};
+    private static final ModuleCategory[] UTILS = {ModuleCategory.THEME, ModuleCategory.MACROS, ModuleCategory.WAYPOINTS};
     private static final int TAB_COUNT = CATEGORIES.length;
     private static final int FAV_ROW = TAB_COUNT;
     private static final int HEAD_ROW = FAV_ROW + 1;
@@ -93,6 +94,7 @@ public class ClickGui extends Screen implements IMinecraft {
     private final ModuleBindOverlay bindOverlay = new ModuleBindOverlay();
     private final ThemePage themePage = new ThemePage();
     private final MacrosPage macrosPage = new MacrosPage();
+    private final WaypointsPage waypointsPage = new WaypointsPage();
     private final GuiAnimation openAnim = new GuiAnimation();
 
     private final Spring viewSwap = new Spring(1f, 24f);
@@ -372,7 +374,7 @@ public class ClickGui extends Screen implements IMinecraft {
     private ModuleCategory page() {
         if (searching() || railRow < UTIL_ROW || railRow >= UTIL_ROW + UTILS.length) return null;
         ModuleCategory cat = UTILS[railRow - UTIL_ROW];
-        return (cat == ModuleCategory.THEME || cat == ModuleCategory.MACROS) ? cat : null;
+        return (cat == ModuleCategory.THEME || cat == ModuleCategory.MACROS || cat == ModuleCategory.WAYPOINTS) ? cat : null;
     }
 
     private void restoreState() {
@@ -1379,6 +1381,9 @@ public class ClickGui extends Screen implements IMinecraft {
         if (page == ModuleCategory.MACROS) {
             pageContentH = macrosPage.render(listX, listBodyY, listW, listH, scroll, mouseX, mouseY,
                     gridReveal.get(), alpha, g);
+        } else if (page == ModuleCategory.WAYPOINTS) {
+            pageContentH = waypointsPage.render(listX, listBodyY, listW, listH, scroll, mouseX, mouseY,
+                    gridReveal.get(), alpha, g);
         } else {
             pageContentH = themePage.render(listX, listBodyY, listW, listH, scroll, mouseX, mouseY,
                     gridReveal.get(), alpha, lastDelta, g);
@@ -1920,6 +1925,8 @@ public class ClickGui extends Screen implements IMinecraft {
         }
         if (page == ModuleCategory.MACROS) {
             macrosPage.click(mouseX, mouseY, button, g);
+        } else if (page == ModuleCategory.WAYPOINTS) {
+            waypointsPage.click(mouseX, mouseY, button, g);
         } else if (page != null) {
             String theme = themePage.click(mouseX, mouseY);
             if (theme != null && button == 0) applyTheme(theme);
