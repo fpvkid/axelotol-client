@@ -76,7 +76,7 @@ public final class HumanChatTyper {
             char ch = pendingText.charAt(index++);
             mc.currentScreen.charTyped(new CharInput(ch, 0));
             timer.reset();
-            nextDelayMs = (index >= pendingText.length()) ? nextEnterDelayMs() : nextCharDelayMs();
+            nextDelayMs = (index >= pendingText.length()) ? nextEnterDelayMs() : nextCharDelayMs(ch);
             return true;
         }
 
@@ -94,25 +94,26 @@ public final class HumanChatTyper {
 
     private long nextOpenChatDelayMs() {
         return switch (speedPreset) {
-            case "Медленно" -> 75L + random.nextInt(45);
-            case "Быстро" -> 15L + random.nextInt(20);
-            default -> 40L + random.nextInt(30);
+            case "Медленно" -> 120L + random.nextInt(95);
+            case "Быстро" -> 55L + random.nextInt(45);
+            default -> 85L + random.nextInt(65);
         };
     }
 
-    private long nextCharDelayMs() {
-        return switch (speedPreset) {
-            case "Медленно" -> 80L + random.nextInt(45);
-            case "Быстро" -> 14L + random.nextInt(15);
-            default -> 38L + random.nextInt(28);
+    private long nextCharDelayMs(char ch) {
+        long spaceExtra = ch == ' ' ? (45L + random.nextInt(80)) : 0L;
+        return spaceExtra + switch (speedPreset) {
+            case "Медленно" -> 95L + random.nextInt(110);
+            case "Быстро" -> 35L + random.nextInt(55);
+            default -> 60L + random.nextInt(80);
         };
     }
 
     private long nextEnterDelayMs() {
         return switch (speedPreset) {
-            case "Медленно" -> 60L + random.nextInt(40);
-            case "Быстро" -> 12L + random.nextInt(16);
-            default -> 30L + random.nextInt(25);
+            case "Медленно" -> 140L + random.nextInt(120);
+            case "Быстро" -> 60L + random.nextInt(60);
+            default -> 95L + random.nextInt(90);
         };
     }
 }

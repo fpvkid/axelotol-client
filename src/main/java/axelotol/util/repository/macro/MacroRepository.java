@@ -114,6 +114,8 @@ public class MacroRepository {
         if (mc.player == null || mc.currentScreen != null) return;
         if (event.action() != 1) return;
         if (typer.isTyping()) return;
+        axelotol.modules.impl.misc.Macros module = axelotol.util.Instance.get(axelotol.modules.impl.misc.Macros.class);
+        if (module != null && !module.isState()) return;
 
         macroList.stream()
                 .filter(macro -> macro.key() == event.key())
