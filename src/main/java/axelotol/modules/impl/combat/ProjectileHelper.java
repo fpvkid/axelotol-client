@@ -103,6 +103,14 @@ public class ProjectileHelper extends ModuleStructure {
     @EventHandler
     public void onRotationUpdate(RotationUpdateEvent e) {
         if (mc.player == null || mc.world == null || e.getType() != EventType.PRE) return;
+        BowAssist bowAssist = BowAssist.getInstance();
+        if (bowAssist != null && bowAssist.isState()) {
+            currentTarget = null;
+            if (AngleConnection.INSTANCE.isControlledBy(this)) {
+                AngleConnection.INSTANCE.release(this);
+            }
+            return;
+        }
 
         ItemStack stack = resolveActiveProjectileStack();
         if (stack.isEmpty()) {
