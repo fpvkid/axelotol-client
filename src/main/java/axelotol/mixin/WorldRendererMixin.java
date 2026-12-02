@@ -2,8 +2,6 @@ package axelotol.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.llamalad7.mixinextras.sugar.Local;
-import net.minecraft.client.gl.DynamicUniforms;
 import net.minecraft.client.render.Camera;
 import net.minecraft.client.render.Frustum;
 import net.minecraft.client.render.RenderTickCounter;
@@ -22,13 +20,19 @@ import axelotol.modules.impl.render.ChunkAnimator;
 import axelotol.modules.impl.render.NoRender;
 import axelotol.modules.impl.render.Optimizer;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(WorldRenderer.class)
 public class WorldRendererMixin {
+    @Unique
+    private ChunkBuilder.BuiltChunk axelotolLastBuiltChunk;
+    @Unique
+    private double axelotolCamX, axelotolCamY, axelotolCamZ;
     @Inject(method = "fillEntityRenderStates", at = @At("TAIL"))
     private void collectPets(Camera camera, Frustum frustum, RenderTickCounter ticks, WorldRenderState state, CallbackInfo callback) {
         Pets pets = Pets.getInstance();
@@ -59,25 +63,45 @@ public class WorldRendererMixin {
         }
     }
 
+    @Inject(method = "renderBlockLayers", at = @At("HEAD"))
+    private void axelotolCaptureCamera(Matrix4fc matrix, double camX, double camY, double camZ,
+                                      CallbackInfoReturnable<?> cir) {
+        this.axelotolCamX = camX;
+        this.axelotolCamY = camY;
+        this.axelotolCamZ = camZ;
+        this.axelotolLastBuiltChunk = null;
+    }
+
     @WrapOperation(
             method = "renderBlockLayers",
             at = @At(
-                    value = "NEW",
-                    target = "(Lorg/joml/Matrix4fc;IIIFII)Lnet/minecraft/client/gl/DynamicUniforms$ChunkSectionsValue;"
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/client/render/chunk/ChunkBuilder$BuiltChunk;getOrigin()Lnet/minecraft/util/math/BlockPos;"
             )
     )
-    private DynamicUniforms.ChunkSectionsValue axelotolAnimateChunkSection(
-            Matrix4fc modelView, int x, int y, int z, float visibility, int atlasWidth, int atlasHeight,
-            Operation<DynamicUniforms.ChunkSectionsValue> original,
-            @Local ChunkBuilder.BuiltChunk builtChunk,
-            @Local(argsOnly = true, ordinal = 0) double camX,
-            @Local(argsOnly = true, ordinal = 1) double camY,
-            @Local(argsOnly = true, ordinal = 2) double camZ
-    ) {
+    private BlockPos axelotolCaptureBuiltChunk(ChunkBuilder.BuiltChunk instance, Operation<BlockPos> original) {
+        this.axelotolLastBuiltChunk = instance;
+        return original.call(instance);
+    }
+
+    @ModifyArg(
+            method = "renderBlockLayers",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/client/gl/DynamicUniforms$ChunkSectionsValue;<init>(Lorg/joml/Matrix4fc;IIIFII)V"
+            ),
+            index = 0
+    )
+    private Matrix4fc axelotolAnimateChunkSection(Matrix4fc modelView) {
         ChunkAnimator anim = ChunkAnimator.getInstance();
-        Matrix4fc finalMatrix = anim != null && anim.isState()
-                ? anim.transformChunkMatrix(modelView, builtChunk.getSectionPos(), builtChunk.getOrigin(), camX, camY, camZ)
-                : modelView;
-        return original.call(finalMatrix, x, y, z, visibility, atlasWidth, atlasHeight);
+        if (anim != null && anim.isState() && axelotolLastBuiltChunk != null) {
+            return anim.transformChunkMatrix(
+                    modelView,
+                    axelotolLastBuiltChunk.getSectionPos(),
+                    axelotolLastBuiltChunk.getOrigin(),
+                    axelotolCamX, axelotolCamY, axelotolCamZ
+            );
+        }
+        return modelView;
     }
 }
