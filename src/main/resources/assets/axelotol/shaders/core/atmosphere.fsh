@@ -248,43 +248,59 @@ void main() {
 
     if (flagOn(flags, 8.0) && wetData.x > 0.01 && sky < 0.5) {
         float depthVal = texture(DepthSampler, texCoord).r;
-        // Reconstruct view-space distance (standard MC near=0.05, far~384)
         float zNear = 0.05;
         float zFar = 384.0;
         float linearDist = (zNear * zFar) / max(zFar - depthVal * (zFar - zNear), 0.0001);
-        if (linearDist < 96.0) {
+        if (linearDist < 90.0 && linearDist > 0.6) {
             vec3 ray = worldRay();
             vec3 relPos = ray * linearDist;
             vec3 nrm = normalize(cross(dFdx(relPos), dFdy(relPos)));
-            float upMask = smoothstep(0.55, 0.88, abs(nrm.y));
-            float distFade = 1.0 - smoothstep(42.0, 96.0, linearDist);
+            float upMask = smoothstep(0.68, 0.92, abs(nrm.y));
+            float distFade = 1.0 - smoothstep(38.0, 90.0, linearDist);
             if (upMask > 0.01 && distFade > 0.01) {
                 vec2 worldXZ = relPos.xz + uCamPos.xz;
-                float pScale = 0.28;
-                float pNoise = fbm3(vec3(worldXZ * pScale, 1.7));
-                float puddle = smoothstep(0.68 - wetData.y * 0.38, 0.82 - wetData.y * 0.25, pNoise);
+                float pNoise = fbm3(vec3(worldXZ * 0.24, 2.3));
+                float puddle = smoothstep(0.62 - wetData.y * 0.34, 0.78 - wetData.y * 0.26, pNoise);
                 float wet = clamp(wetData.x, 0.0, 1.0) * upMask * distFade;
 
-                // Wet surfaces are slightly darker and richer
-                color *= 1.0 - wet * (0.14 + 0.16 * puddle);
+                // Realistic wet-material darkening (richer contrast instead of flat grey)
+                vec3 wetAlbedo = pow(max(color, vec3(0.0001)), vec3(1.0 + 0.26 * wet * (0.35 + 0.65 * puddle)));
+                wetAlbedo *= 1.0 - wet * (0.08 + 0.14 * puddle);
+                color = mix(color, wetAlbedo, wet);
 
                 // Animated rain ripples inside puddles
-                float ripple = 0.0;
+                vec2 rippleGrad = vec2(0.0);
+                float rippleRing = 0.0;
                 if (wetData.z > 0.5 && puddle > 0.15) {
-                    vec2 cell = floor(worldXZ * 1.4);
-                    vec2 fuv = fract(worldXZ * 1.4) - 0.5;
+                    vec2 rUv = worldXZ * 1.35;
+                    vec2 cell = floor(rUv);
+                    vec2 fuv = fract(rUv) - 0.5;
                     float h = hash21(cell);
                     float phase = fract(resolution.z * (0.55 + h * 0.35) + h * 17.0);
-                    float rad = length(fuv) - phase * 0.48;
-                    ripple = exp(-abs(rad) * 32.0) * (1.0 - phase) * step(0.45, h);
+                    float dCell = length(fuv);
+                    float rad = dCell - phase * 0.46;
+                    rippleRing = exp(-abs(rad) * 34.0) * (1.0 - phase) * step(0.42, h);
+                    rippleGrad = (fuv / max(dCell, 0.001)) * rippleRing;
                 }
 
-                vec3 reflDir = reflect(ray, normalize(vec3(ripple * 0.18, 1.0, ripple * 0.18)));
-                float fresnel = pow(1.0 - max(dot(-ray, vec3(0.0, 1.0, 0.0)), 0.0), 3.0);
-                vec3 skyRefl = mix(wetTint.rgb, tint.rgb, 0.35) * (0.45 + 0.55 * clamp(reflDir.y, 0.0, 1.0));
-                float sheen = (0.18 + 0.62 * puddle) * (0.25 + 0.75 * fresnel) * wet;
-                color = mix(color, skyRefl, clamp(sheen, 0.0, 0.68));
-                color += wetTint.rgb * ripple * 0.35 * wet * puddle;
+                // Planar screen-space reflection of the real Minecraft sky & world above
+                float vFlip = params.y > 0.5 ? 1.0 : -1.0;
+                float camPitchLift = clamp(-ray.y * 0.55, 0.04, 0.42);
+                vec2 reflUv = vec2(
+                        texCoord.x + rippleGrad.x * 0.016,
+                        texCoord.y - vFlip * (camPitchLift + rippleGrad.y * 0.016)
+                );
+                reflUv = clamp(reflUv, vec2(0.005), vec2(0.995));
+                vec3 ssrColor = texture(SceneSampler, reflUv).rgb;
+
+                // Subtle sky/tint sheen + Schlick Fresnel
+                float ndotv = max(dot(-ray, vec3(0.0, 1.0, 0.0)), 0.0);
+                float fresnel = 0.04 + 0.96 * pow(1.0 - ndotv, 3.5);
+                vec3 reflColor = mix(ssrColor, ssrColor * mix(vec3(1.0), wetTint.rgb, 0.35), 0.5);
+
+                float reflAmount = (0.08 + 0.68 * puddle) * fresnel * wet;
+                color = mix(color, reflColor, clamp(reflAmount, 0.0, 0.72));
+                color += mix(vec3(0.85, 0.92, 1.0), wetTint.rgb, 0.45) * rippleRing * 0.22 * wet * puddle;
             }
         }
     }
