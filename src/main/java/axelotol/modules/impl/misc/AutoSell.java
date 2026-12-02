@@ -132,6 +132,11 @@ public class AutoSell extends ModuleStructure {
             "Пауза между кликами внутри меню аукциона"
     ).range(150, 1500).setValue(350).visible(autoRelist::isValue);
 
+    private final BooleanSetting relistOnEmpty = new BooleanSetting(
+            "Проверять /ah если пусто",
+            "Сразу проверяет /ah на истекшие товары, если в инвентаре нет предметов на продажу"
+    ).setValue(true).visible(autoRelist::isValue);
+
     private final BooleanSetting humanTyping = new BooleanSetting(
             "Печать по буквам",
             "Набирает команды в чате по буквам"
@@ -197,7 +202,7 @@ public class AutoSell extends ModuleStructure {
 
     public AutoSell() {
         sellGroup.settings(sellMode, itemSelection, includeArmor, price, customSellCmd, sellDelayMs, fullAhPauseSec);
-        relistGroup.settings(autoRelist, relistMode, relistIntervalSec, customAhCmd, customStorageKeywords, guiClickDelayMs);
+        relistGroup.settings(autoRelist, relistMode, relistIntervalSec, relistOnEmpty, customAhCmd, customStorageKeywords, guiClickDelayMs);
         safetyGroup.settings(humanTyping, typeSpeed, jitterMs, antiAfk, antiAfkInterval, autoDisable);
         settings(server, sellGroup, relistGroup, safetyGroup);
     }
@@ -296,6 +301,10 @@ public class AutoSell extends ModuleStructure {
 
         int targetSlot = findNextSellSlot();
         if (targetSlot < 0) {
+            if (autoRelist.isValue() && relistOnEmpty.isValue() && relistTimer.finished(12000L)) {
+                startRelist();
+                return;
+            }
             if (autoDisable.isValue() && !autoRelist.isValue()) {
                 NotificationCenter.get().info("AutoSell: подходящие предметы закончились", 2500L);
                 setState(false);
@@ -370,8 +379,13 @@ public class AutoSell extends ModuleStructure {
             return false;
         }
 
-        if (relistState == RelistState.WAIT_MAIN_GUI) {
-            // На некоторых серверах /ah my сразу открывает товары (есть кнопка "перевыставить")
+        String title = screen.getTitle().getString().toLowerCase(Locale.ROOT);
+        boolean inStorage = title.contains("хранилищ") || title.contains("непродан")
+                || title.contains("истек") || title.contains("мои товар")
+                || title.contains("expired") || title.contains("storage");
+
+        if (relistState == RelistState.WAIT_MAIN_GUI && !inStorage) {
+            // На некоторых серверах /ah сразу открывает список или кнопку перевыставить
             int directRelist = findSlotByKeywords(handler, 0, containerSlots,
                     new String[]{"перевыставить вс", "перевыставить", "relist all", "relist"});
             if (directRelist >= 0 && !relistMode.isSelected(RELIST_TAKE)) {
@@ -395,7 +409,7 @@ public class AutoSell extends ModuleStructure {
             return true;
         }
 
-        if (relistState == RelistState.WAIT_STORAGE_GUI || relistState == RelistState.PROCESS_STORAGE) {
+        if (inStorage || relistState == RelistState.WAIT_STORAGE_GUI || relistState == RelistState.PROCESS_STORAGE) {
             relistState = RelistState.PROCESS_STORAGE;
             if (!relistMode.isSelected(RELIST_TAKE)) {
                 int relistAll = findSlotByKeywords(handler, 0, containerSlots,
@@ -408,7 +422,7 @@ public class AutoSell extends ModuleStructure {
                 }
             }
 
-            int itemSlot = findExpiredItemSlot(handler, containerSlots);
+            int itemSlot = findExpiredItemSlot(handler, containerSlots, inStorage);
             if (itemSlot >= 0 && relistClicksLeft > 0) {
                 relistClicksLeft--;
                 clickSlot(handler, itemSlot);
@@ -452,7 +466,7 @@ public class AutoSell extends ModuleStructure {
         return -1;
     }
 
-    private int findExpiredItemSlot(ScreenHandler handler, int containerSlots) {
+    private int findExpiredItemSlot(ScreenHandler handler, int containerSlots, boolean inStorage) {
         // Верхние ряды (исключая нижнюю панель навигации)
         int limit = Math.max(0, containerSlots - 9);
         for (int i = 0; i < limit; i++) {
@@ -463,7 +477,11 @@ public class AutoSell extends ModuleStructure {
                 continue;
             }
             String text = collectItemText(st);
-            if (text.contains("истек") || text.contains("непродан") || text.contains("забрать")
+            if (text.contains("обновить") || text.contains("назад") || text.contains("страниц")
+                    || text.contains("поиск") || text.contains("сортировк") || text.contains("скрыть")) {
+                continue;
+            }
+            if (inStorage || text.contains("истек") || text.contains("непродан") || text.contains("забрать")
                     || text.contains("перевыставить") || text.contains("expired") || text.contains("хранилищ")) {
                 return i;
             }
