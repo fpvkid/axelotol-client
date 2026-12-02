@@ -113,7 +113,7 @@ public class AccessoryFeatureRenderer extends FeatureRenderer<PlayerEntityRender
 
         boolean isWings = "wings".equals(entry.folder());
         float baseY = isWings ? -0.14f : 0.34f;
-        float baseZ = isWings ? 0.0f : 0.14f;
+        float baseZ = isWings ? 0.0f : 0.04f;
         stack.push();
         getContextModel().getRootPart().applyTransform(stack);
         getContextModel().body.applyTransform(stack);
