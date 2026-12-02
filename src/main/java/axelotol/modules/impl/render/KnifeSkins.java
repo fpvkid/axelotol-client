@@ -33,14 +33,17 @@ import java.util.Set;
 
 @FunctionRegister(
         name = "KnifeSkins",
-        category = ModuleCategory.ACCESSORIES,
+        category = ModuleCategory.KNIVES,
         description = "3D-модели и анимации ножей из CS2 вместо меча в руке"
 )
 public class KnifeSkins extends ModuleStructure {
     private record KnifeEntry(String geo, String tex) {}
 
     private static final Map<String, KnifeEntry> KNIVES = new LinkedHashMap<>();
-    private static final Set<String> SKIP_HAND_BONES = Set.of("lefthand", "righthand", "leftArm", "rightArm");
+    public static final Set<String> SKIP_HAND_BONES = Set.of(
+            "lefthand", "righthand", "lefthand_pos", "righthand_pos",
+            "leftArm", "rightArm", "camera", "view", "idle_view", "refit_view", "iron_view"
+    );
 
     static {
         KNIVES.put("Karambit", new KnifeEntry("karambit", "karambit"));
@@ -205,12 +208,17 @@ public class KnifeSkins extends ModuleStructure {
             }
         }
 
-        int side = player.getMainArm() == Arm.RIGHT ? 1 : -1;
         matrices.push();
-        matrices.translate(side * (0.48f + posX.getValue()), -0.44f + posY.getValue() - equipProgress * 0.45f, -0.68f + posZ.getValue());
-        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180f));
-        float sc = 0.65f * scale.getValue();
-        matrices.scale(sc, sc, sc);
+        matrices.translate(0f, equipProgress * -0.6f, 0f);
+        if (player.getMainArm() == Arm.LEFT) {
+            matrices.scale(-1f, 1f, 1f);
+        }
+        matrices.translate(posX.getValue(), posY.getValue(), posZ.getValue());
+        float sc = scale.getValue();
+        if (sc != 1.0f) {
+            matrices.scale(sc, sc, sc);
+        }
+        model.applyFirstPersonCameraAndView(matrices, animToPlay, animTimeSec);
 
         RenderLayer layer = RenderLayers.entityCutoutNoCull(model.getTexture());
         final String finalAnim = animToPlay;
@@ -224,8 +232,13 @@ public class KnifeSkins extends ModuleStructure {
         matrices.pop();
     }
 
-    private EvoGeoModel resolveSelectedModel() {
+    public String getSelectedKnifeName() {
+        return knife.getSelected();
+    }
+
+    public EvoGeoModel resolveSelectedModel() {
         String key = knife.getSelected();
+        if ("Нет".equals(key)) return null;
         KnifeEntry entry = KNIVES.getOrDefault(key, KNIVES.get("Karambit"));
         return cache.computeIfAbsent(key, k -> EvoGeoModel.load(
                 "/assets/axelotol/evocosmetic/melee/" + entry.geo() + ".geo.json",

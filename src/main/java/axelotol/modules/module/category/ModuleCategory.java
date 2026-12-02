@@ -14,6 +14,7 @@ public enum ModuleCategory {
     MISC("Misc"),
     THEME("THEME"),
     ACCESSORIES("Accessories"),
+    KNIVES("Knives"),
     CAPES("Capes"),
     PETS("Pets");
 

@@ -27,6 +27,8 @@ public final class SettingPreviews {
         register("chinahat", new ChinaHatPreview());
         register("cape", new CapePreview());
         register("плащи", new CapePreview());
+        register("knifeskins", new KnifePreview());
+        register("ножи", new KnifePreview());
         register("accessories", new AccessoryPreview());
         register("аксессуары", new AccessoryPreview());
         register("питомцы", new CosmeticPreview());

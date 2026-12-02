@@ -52,6 +52,36 @@ public final class EvoGeoModel {
         return animations.isEmpty() ? null : animations.keySet().iterator().next();
     }
 
+    public float[] getBonePivot(String name) {
+        Bone b = byName.get(name);
+        return b != null ? b.pivot : null;
+    }
+
+    public void applyFirstPersonCameraAndView(MatrixStack matrices, String animName, float animTimeSec) {
+        Animation anim = animName != null ? animations.get(animName) : null;
+        if (anim != null) {
+            float t = anim.length > 0f ? (animTimeSec % anim.length) : 0f;
+            BoneAnim cam = anim.bones.get("camera");
+            if (cam != null) {
+                if (cam.position != null) {
+                    float[] pos = cam.position.sample(t);
+                    matrices.translate(pos[0] / 16f, -pos[1] / 16f, -pos[2] / 16f);
+                }
+                if (cam.rotation != null) {
+                    float[] rot = cam.rotation.sample(t);
+                    if (rot[2] != 0f) matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(-rot[2]));
+                    if (rot[1] != 0f) matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-rot[1]));
+                    if (rot[0] != 0f) matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(rot[0]));
+                }
+            }
+        }
+        Bone anchor = byName.get("idle_view");
+        if (anchor == null) anchor = byName.get("camera");
+        if (anchor != null) {
+            matrices.translate(-anchor.pivot[0] / 16f, -anchor.pivot[1] / 16f, -anchor.pivot[2] / 16f);
+        }
+    }
+
     public static EvoGeoModel load(String geoPath, String animPath, Identifier texture) {
         try (InputStream stream = EvoGeoModel.class.getResourceAsStream(geoPath)) {
             if (stream == null) return null;
@@ -140,7 +170,7 @@ public final class EvoGeoModel {
 
         if (ba != null && ba.position != null) {
             float[] pos = ba.position.sample(t);
-            matrices.translate(pos[0] / 16f, pos[1] / 16f, pos[2] / 16f);
+            matrices.translate(-pos[0] / 16f, pos[1] / 16f, pos[2] / 16f);
         }
 
         matrices.translate(px, py, pz);
@@ -150,8 +180,8 @@ public final class EvoGeoModel {
         float rz = bone.rotation[2];
         if (ba != null && ba.rotation != null) {
             float[] rot = ba.rotation.sample(t);
-            rx += rot[0];
-            ry += rot[1];
+            rx -= rot[0];
+            ry -= rot[1];
             rz += rot[2];
         }
         if (rz != 0f) matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(rz));
@@ -212,7 +242,10 @@ public final class EvoGeoModel {
         b.name = obj.has("name") ? obj.get("name").getAsString() : "";
         b.parentName = obj.has("parent") ? obj.get("parent").getAsString() : null;
         readVec3(obj.get("pivot"), b.pivot);
+        b.pivot[0] = -b.pivot[0];
         readVec3(obj.get("rotation"), b.rotation);
+        b.rotation[0] = -b.rotation[0];
+        b.rotation[1] = -b.rotation[1];
         JsonArray cubes = obj.getAsJsonArray("cubes");
         if (cubes != null) {
             for (JsonElement el : cubes) {
@@ -230,14 +263,17 @@ public final class EvoGeoModel {
         readVec3(obj.get("origin"), origin);
         readVec3(obj.get("size"), size);
         readVec3(obj.get("pivot"), pivot);
+        pivot[0] = -pivot[0];
         readVec3(obj.get("rotation"), rot);
+        rot[0] = -rot[0];
+        rot[1] = -rot[1];
         float inflate = obj.has("inflate") ? obj.get("inflate").getAsFloat() : 0f;
         boolean mirror = obj.has("mirror") && obj.get("mirror").getAsBoolean();
 
-        float x1 = (origin[0] - inflate) / 16f;
+        float x1 = -(origin[0] + size[0] + inflate) / 16f;
         float y1 = (origin[1] - inflate) / 16f;
         float z1 = (origin[2] - inflate) / 16f;
-        float x2 = (origin[0] + size[0] + inflate) / 16f;
+        float x2 = -(origin[0] - inflate) / 16f;
         float y2 = (origin[1] + size[1] + inflate) / 16f;
         float z2 = (origin[2] + size[2] + inflate) / 16f;
 

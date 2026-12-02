@@ -57,7 +57,7 @@ public class ClickGui extends Screen implements IMinecraft {
             ModuleCategory.PLAYER, ModuleCategory.MISC
     };
     private static final ModuleCategory[] COSMETIC_CATEGORIES = {
-            ModuleCategory.CAPES, ModuleCategory.ACCESSORIES, ModuleCategory.PETS
+            ModuleCategory.CAPES, ModuleCategory.KNIVES, ModuleCategory.ACCESSORIES, ModuleCategory.PETS
     };
     private static final ModuleCategory[] UTILS = {ModuleCategory.THEME};
     private static final int TAB_COUNT = CATEGORIES.length;

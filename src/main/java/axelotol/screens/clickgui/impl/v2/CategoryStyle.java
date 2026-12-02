@@ -23,6 +23,7 @@ public final class CategoryStyle {
             case MISC -> Icon.EXTENSION;
             case THEME -> Icon.PALETTE;
             case ACCESSORIES -> Icon.STAR;
+            case KNIVES -> Icon.COMBAT;
             case CAPES -> Icon.SHIELD;
             case PETS -> Icon.PETS;
         };
@@ -39,6 +40,7 @@ public final class CategoryStyle {
             case MISC -> Lang.t("cat.misc");
             case THEME -> Lang.t("cat.theme");
             case ACCESSORIES -> Lang.t("cat.accessories");
+            case KNIVES -> Lang.t("cat.knives");
             case CAPES -> Lang.t("cat.capes");
             case PETS -> Lang.t("cat.pets");
         };
