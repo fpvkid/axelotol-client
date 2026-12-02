@@ -144,7 +144,7 @@ public class AutoSell extends ModuleStructure {
 
     private final SelectSetting typeSpeed = new SelectSetting(
             "Скорость печати",
-            "Скорость набора команды: Медленно (~350 мс), Средне (~230 мс), Быстро (~140 мс)"
+            "Скорость набора команды: Медленно (~600 мс), Средне (~400 мс), Быстро (~240 мс)"
     ).value("Медленно", "Средне", "Быстро")
             .selected("Средне")
             .visible(humanTyping::isValue);

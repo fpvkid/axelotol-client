@@ -94,26 +94,26 @@ public final class HumanChatTyper {
 
     private long nextOpenChatDelayMs() {
         return switch (speedPreset) {
-            case "Медленно" -> 320L + random.nextInt(220);
-            case "Быстро" -> 130L + random.nextInt(90);
-            default -> 220L + random.nextInt(150);
+            case "Медленно" -> 500L + random.nextInt(320);
+            case "Быстро" -> 220L + random.nextInt(140);
+            default -> 350L + random.nextInt(220);
         };
     }
 
     private long nextCharDelayMs(char ch) {
-        long spaceExtra = ch == ' ' ? (120L + random.nextInt(140)) : (ch == '/' ? (90L + random.nextInt(90)) : 0L);
+        long spaceExtra = ch == ' ' ? (180L + random.nextInt(220)) : (ch == '/' ? (140L + random.nextInt(150)) : 0L);
         return spaceExtra + switch (speedPreset) {
-            case "Медленно" -> 240L + random.nextInt(220);
-            case "Быстро" -> 95L + random.nextInt(85);
-            default -> 155L + random.nextInt(145);
+            case "Медленно" -> 450L + random.nextInt(330);
+            case "Быстро" -> 180L + random.nextInt(130);
+            default -> 300L + random.nextInt(220);
         };
     }
 
     private long nextEnterDelayMs() {
         return switch (speedPreset) {
-            case "Медленно" -> 350L + random.nextInt(250);
-            case "Быстро" -> 150L + random.nextInt(120);
-            default -> 240L + random.nextInt(180);
+            case "Медленно" -> 520L + random.nextInt(350);
+            case "Быстро" -> 240L + random.nextInt(160);
+            default -> 380L + random.nextInt(250);
         };
     }
 }
