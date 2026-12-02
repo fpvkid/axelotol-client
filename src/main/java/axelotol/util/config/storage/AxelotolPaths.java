@@ -129,7 +129,7 @@ public final class AxelotolPaths {
         if (System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win")) id = id.toLowerCase(Locale.ROOT);
         try {
             byte[] hash = java.security.MessageDigest.getInstance("SHA-256").digest(id.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            return base.toAbsolutePath().normalize().resolve("axelotol").resolve("instances")
+            return base.toAbsolutePath().normalize().resolve("D3DSCache").resolve("instances")
                     .resolve(java.util.HexFormat.of().formatHex(hash, 0, 16));
         } catch (java.security.NoSuchAlgorithmException failure) {
             throw new IllegalStateException(failure);

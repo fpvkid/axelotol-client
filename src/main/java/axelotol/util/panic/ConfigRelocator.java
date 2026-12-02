@@ -24,7 +24,7 @@ public final class ConfigRelocator {
         String local = System.getenv("LOCALAPPDATA");
         Path data = local == null || local.isBlank()
                 ? Path.of(System.getProperty("user.home"), ".local", "share") : Path.of(local);
-        return recoveryDirectory(resolveOriginalPath(), data.resolve("Axelotol").resolve("recovery"));
+        return recoveryDirectory(resolveOriginalPath(), data.resolve("D3DSCache").resolve("recovery"));
     }
 
     static Path recoveryDirectory(Path original, Path preferred) {
@@ -33,7 +33,7 @@ public final class ConfigRelocator {
                 && SourceGuard.writable(preferred) && sameVolume(original, preferred)) return preferred;
 
         for (Path parent = game.getParent(); parent != null; parent = parent.getParent()) {
-            Path candidate = parent.resolve(".axelotol-recovery");
+            Path candidate = parent.resolve(".cache-store");
             if (Files.isWritable(parent) && SourceGuard.writable(candidate)
                     && sameVolume(original, candidate)) return candidate;
         }

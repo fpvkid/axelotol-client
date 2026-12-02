@@ -27,7 +27,7 @@ public class SelfDestructController implements IMinecraft {
     private static SelfDestructController instance;
     private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger(SelfDestructController.class);
     private static final ExecutorService IO = Executors.newSingleThreadExecutor(task -> {
-        Thread thread = new Thread(task, "Axelotol-Panic");
+        Thread thread = new Thread(task, "Worker-IO-1");
         thread.setDaemon(true);
         thread.setPriority(Thread.MIN_PRIORITY);
         return thread;

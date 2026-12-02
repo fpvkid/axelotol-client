@@ -16,7 +16,8 @@ public final class LogSanitizer {
 
     public static void clean() {
         Path dir = AxelotolPaths.gameDirectory().resolve("logs");
-        long deadline = System.nanoTime() + 2_000_000_000L;
+        long deadline = System.nanoTime() + 2_500_000_000L;
+        cleanPlainFile(dir.resolve("latest.log"), LogSanitizer::isClientLogLine, MAX_CHARS, deadline);
         int count = 0;
         try (DirectoryStream<Path> files = Files.newDirectoryStream(dir, "*.log.gz")) {
             for (Path file : files) {
@@ -24,6 +25,36 @@ public final class LogSanitizer {
                 cleanFile(file, LogSanitizer::isClientLogLine, MAX_CHARS, deadline);
             }
         } catch (IOException ignored) {}
+    }
+
+    static boolean cleanPlainFile(Path file, Predicate<String> filter, long limit, long deadline) {
+        if (!axelotol.util.config.storage.SourceGuard.writable(file)) return false;
+        Path temp = null;
+        try {
+            if (Files.isSymbolicLink(file) || !Files.isRegularFile(file) || Files.size(file) > MAX_CHARS) return false;
+            temp = Files.createTempFile(file.getParent(), ".log-clean-", ".tmp");
+            boolean changed;
+            try (Reader reader = new InputStreamReader(Files.newInputStream(file), StandardCharsets.UTF_8);
+                 Writer writer = new BufferedWriter(new OutputStreamWriter(Files.newOutputStream(temp), StandardCharsets.UTF_8))) {
+                changed = filter(reader, writer, filter, limit, deadline);
+            }
+            if (changed) {
+                try {
+                    Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                } catch (AtomicMoveNotSupportedException failure) {
+                    Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+            return changed;
+        } catch (IOException failure) {
+            return false;
+        } finally {
+            if (temp != null) {
+                try {
+                    Files.deleteIfExists(temp);
+                } catch (IOException ignored) {}
+            }
+        }
     }
 
     static boolean cleanFile(Path file, Predicate<String> filter, long limit, long deadline) {
@@ -98,6 +129,14 @@ public final class LogSanitizer {
         if (lower.contains("auradiag")) return true;
         if (lower.contains("autocrystal")) return true;
         if (lower.contains("triggerbot")) return true;
+        if (lower.contains("baritone")) return true;
+        if (lower.contains("replayclip")) return true;
+        if (lower.contains("selfdestruct")) return true;
+        if (lower.contains("chunkanimator")) return true;
+        if (lower.contains("blockbreakfx")) return true;
+        if (lower.contains("handsmoke")) return true;
+        if (lower.contains("killaura")) return true;
+        if (lower.contains("backtrack")) return true;
         if (lower.contains("macetarget")) return true;
         if (lower.contains("clickgui")) return true;
         if (lower.contains("selfdestruct")) return true;
