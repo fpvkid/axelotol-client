@@ -151,7 +151,8 @@ public class ModuleRepository {
             Duplicate.class,
             Macros.class,
             AutoSell.class,
-            MotionBlur.class
+            MotionBlur.class,
+            BowAssist.class
     );
 
     static final List<Class<? extends ModuleStructure>> HIDDEN_MODULES = List.of(
