@@ -128,6 +128,11 @@ public abstract class HeldItemRendererMixin {
     private void itemRenderHook(HeldItemRenderer instance, AbstractClientPlayerEntity player, float tickDelta, float pitch, Hand hand, float swingProgress, ItemStack item, float equipProgress, MatrixStack matrices, OrderedRenderCommandQueue orderedRenderCommandQueue, int light, Operation<Void> original) {
         ItemRendererEvent event = new ItemRendererEvent(player, item, hand);
         EventManager.callEvent(event);
+        axelotol.modules.impl.render.KnifeSkins knifeSkins = axelotol.modules.impl.render.KnifeSkins.getInstance();
+        if (knifeSkins != null && knifeSkins.shouldReplace(event.getHand(), event.getStack())) {
+            knifeSkins.renderFirstPersonKnife(event.getPlayer(), event.getHand(), swingProgress, equipProgress, matrices, orderedRenderCommandQueue, light);
+            return;
+        }
         original.call(instance, event.getPlayer(), tickDelta, pitch, event.getHand(), swingProgress, event.getStack(), equipProgress, matrices, orderedRenderCommandQueue, light);
     }
 

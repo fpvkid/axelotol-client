@@ -20,6 +20,19 @@ public class Accessories extends ModuleStructure {
             .alias("Хакер", "Маска хакера")
             .selected("Очки");
 
+    public final SelectSetting back = new SelectSetting("Спина", "Рюкзак или анимированные крылья на спину")
+            .value("Нет",
+                    "Рюкзак Adidas", "Рюкзак Gucci", "Рюкзак Hermes", "Рюкзак Labubu",
+                    "Рюкзак Louis Vuitton", "Посох мага", "Рюкзак Nike", "Рюкзак Snoopy",
+                    "Крылья Ангела", "Крылья Синего дракона", "Тёмные крылья", "Крылья Демона",
+                    "Крылья Дракона", "Пасхальные крылья", "Крылья Гуля", "Крылья Пульс",
+                    "Крылья Рокера", "Крылья Паука", "Крылья Трезубца", "Крылья Вулкана", "Крылья WOTA")
+            .selected("Нет");
+
+    public final SelectSetting wrist = new SelectSetting("Рука", "Аксессуар на запястье")
+            .value("Нет", "Омнитрикс")
+            .selected("Нет");
+
     public final MultiSelectSetting targets = new MultiSelectSetting("Отображать на", "На ком будет отображаться аксессуар")
             .value("Себя", "Друзей", "Других")
             .selected("Себя");
@@ -42,12 +55,12 @@ public class Accessories extends ModuleStructure {
         head.art("Маска клоуна", (x, y, w, h, a) -> AccessoryModel.CLOWN_MASK.drawFront(x, y, w, h, a));
         head.art("Маска хакера", (x, y, w, h, a) -> AccessoryModel.HACKER_MASK.drawFront(x, y, w, h, a));
         ModelCards.bind(head, Models.HEADS);
-        java.util.function.Supplier<Boolean> active = () -> !head.isSelected("Нет");
+        java.util.function.Supplier<Boolean> active = () -> !head.isSelected("Нет") || !back.isSelected("Нет") || !wrist.isSelected("Нет");
         targets.visible(active);
         scale.visible(active);
         yOffset.visible(active);
         zOffset.visible(active);
-        settings(head, targets, scale, yOffset, zOffset);
+        settings(head, back, wrist, targets, scale, yOffset, zOffset);
         CosmeticsConfig.watch(this);
     }
 
