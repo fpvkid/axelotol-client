@@ -1,16 +1,24 @@
 package axelotol.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
+import net.minecraft.client.gl.DynamicUniforms;
 import net.minecraft.client.render.Camera;
 import net.minecraft.client.render.Frustum;
 import net.minecraft.client.render.RenderTickCounter;
 import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.render.WorldRenderer;
+import net.minecraft.client.render.chunk.ChunkBuilder;
 import net.minecraft.client.render.command.OrderedRenderCommandQueue;
 import net.minecraft.client.render.state.WorldRenderState;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.effect.StatusEffects;
+import net.minecraft.util.math.BlockPos;
+import org.joml.Matrix4fc;
 import axelotol.modules.impl.cosmetics.Pets;
+import axelotol.modules.impl.render.ChunkAnimator;
 import axelotol.modules.impl.render.NoRender;
 import axelotol.modules.impl.render.Optimizer;
 import org.spongepowered.asm.mixin.Mixin;
@@ -49,5 +57,27 @@ public class WorldRendererMixin {
         if (Optimizer.removeDamage) {
             ci.cancel();
         }
+    }
+
+    @WrapOperation(
+            method = "renderBlockLayers",
+            at = @At(
+                    value = "NEW",
+                    target = "(Lorg/joml/Matrix4fc;IIIFII)Lnet/minecraft/client/gl/DynamicUniforms$ChunkSectionsValue;"
+            )
+    )
+    private DynamicUniforms.ChunkSectionsValue axelotolAnimateChunkSection(
+            Matrix4fc modelView, int x, int y, int z, float visibility, int atlasWidth, int atlasHeight,
+            Operation<DynamicUniforms.ChunkSectionsValue> original,
+            @Local ChunkBuilder.BuiltChunk builtChunk,
+            @Local(argsOnly = true, ordinal = 0) double camX,
+            @Local(argsOnly = true, ordinal = 1) double camY,
+            @Local(argsOnly = true, ordinal = 2) double camZ
+    ) {
+        ChunkAnimator anim = ChunkAnimator.getInstance();
+        Matrix4fc finalMatrix = anim != null && anim.isState()
+                ? anim.transformChunkMatrix(modelView, builtChunk.getSectionPos(), builtChunk.getOrigin(), camX, camY, camZ)
+                : modelView;
+        return original.call(finalMatrix, x, y, z, visibility, atlasWidth, atlasHeight);
     }
 }

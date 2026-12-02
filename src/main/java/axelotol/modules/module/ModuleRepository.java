@@ -154,7 +154,10 @@ public class ModuleRepository {
             Waypoints.class,
             AutoSell.class,
             MotionBlur.class,
-            KnifeSkins.class
+            KnifeSkins.class,
+            ChunkAnimator.class,
+            BlockBreakFX.class,
+            ReplayClip.class
     );
 
     static final List<Class<? extends ModuleStructure>> HIDDEN_MODULES = List.of(
