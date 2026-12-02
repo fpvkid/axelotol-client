@@ -33,12 +33,14 @@ public class ChunkAnimator extends ModuleStructure {
             .range(8f, 128f).setValue(48f);
 
     private final Long2LongOpenHashMap seenSections = new Long2LongOpenHashMap();
+    private final Long2LongOpenHashMap lastBuildTimes = new Long2LongOpenHashMap();
     private long activeSinceNs;
 
     public ChunkAnimator() {
         settings(mode, duration, distance);
         instance = this;
         seenSections.defaultReturnValue(-1L);
+        lastBuildTimes.defaultReturnValue(-1L);
     }
 
     public static ChunkAnimator getInstance() {
@@ -55,6 +57,7 @@ public class ChunkAnimator extends ModuleStructure {
     public void deactivate() {
         super.deactivate();
         seenSections.clear();
+        lastBuildTimes.clear();
     }
 
     @EventHandler
@@ -69,18 +72,31 @@ public class ChunkAnimator extends ModuleStructure {
 
     public void reset() {
         seenSections.clear();
+        lastBuildTimes.clear();
         activeSinceNs = System.nanoTime();
     }
 
-    public double[] computeOffset(int ox, int oy, int oz, double camX, double camY, double camZ) {
+    public double[] computeOffset(int ox, int oy, int oz, long latestBuildTime,
+                                  double camX, double camY, double camZ) {
         if (!isState()) return null;
         long now = System.nanoTime();
         long key = ((long) ox & 0xFFFFFL) | (((long) oy & 0xFFFL) << 20) | (((long) oz & 0xFFFFFL) << 32);
 
+        double realCamZ = mc.player != null ? mc.player.getZ() : camZ;
         long firstSeen = seenSections.get(key);
+        long prevBuild = lastBuildTimes.get(key);
+
         if (firstSeen == -1L) {
             seenSections.put(key, now);
+            lastBuildTimes.put(key, latestBuildTime);
             firstSeen = now;
+        } else if (latestBuildTime > prevBuild) {
+            lastBuildTimes.put(key, latestBuildTime);
+            double distFromCam = Math.hypot((ox + 64.0) - camX, (oz + 64.0) - realCamZ);
+            if (distFromCam > 56.0) {
+                seenSections.put(key, now);
+                firstSeen = now;
+            }
         }
 
         double durNs = Math.max(0.05, duration.getValue()) * 1_000_000_000.0;
@@ -97,7 +113,6 @@ public class ChunkAnimator extends ModuleStructure {
         if ("Сверху".equals(m)) {
             return new double[]{0.0, dist, 0.0};
         } else if ("Горизонт".equals(m) || "От камеры".equals(m)) {
-            double realCamZ = mc.player != null ? mc.player.getZ() : camZ;
             double cx = ox + 32.0 - camX;
             double cz = oz + 32.0 - realCamZ;
             double len = Math.hypot(cx, cz);

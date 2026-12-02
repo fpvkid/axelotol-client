@@ -16,6 +16,9 @@ public class VulkanDrawBuffersMixin {
     @Final
     private Vector3i origin;
 
+    @Shadow
+    long latestBuildTime;
+
     @Unique
     private double[] axelotolLastOffset;
 
@@ -26,7 +29,7 @@ public class VulkanDrawBuffersMixin {
             axelotolLastOffset = null;
             return camX;
         }
-        axelotolLastOffset = anim.computeOffset(origin.x, origin.y, origin.z, camX, 0.0, camX);
+        axelotolLastOffset = anim.computeOffset(origin.x, origin.y, origin.z, latestBuildTime, camX, 0.0, camX);
         return axelotolLastOffset != null ? camX - axelotolLastOffset[0] : camX;
     }
 
