@@ -192,7 +192,6 @@ public class AutoSell extends ModuleStructure {
     private final Random random = new Random();
 
     private RelistState relistState = RelistState.IDLE;
-    private final java.util.Set<Integer> clickedStorageSlots = new java.util.HashSet<>();
     private boolean relistPending;
     private long stateEnteredMs;
     private long currentSellJitter;
@@ -218,7 +217,6 @@ public class AutoSell extends ModuleStructure {
         guiTimer.reset();
         typer.cancel();
         relistState = RelistState.IDLE;
-        clickedStorageSlots.clear();
         relistPending = false;
         pauseSellUntilMs = 0L;
         sneakTicks = 0;
@@ -345,7 +343,6 @@ public class AutoSell extends ModuleStructure {
         if (mc.player == null || mc.player.networkHandler == null) return;
         relistTimer.reset();
         relistPending = false;
-        clickedStorageSlots.clear();
         relistState = RelistState.WAIT_MAIN_GUI;
         stateEnteredMs = System.currentTimeMillis();
         relistClicksLeft = 18;
@@ -388,12 +385,15 @@ public class AutoSell extends ModuleStructure {
         }
 
         String title = screen.getTitle().getString().toLowerCase(Locale.ROOT);
+        int storageBtnInBottom = findSlotByKeywords(handler, Math.max(0, containerSlots - 9), containerSlots, resolveStorageKeywords());
+        boolean hasRefreshOrBack = findSlotByKeywords(handler, Math.max(0, containerSlots - 9), containerSlots,
+                new String[]{"обновить", "назад", "refresh", "back"}) >= 0;
         boolean inStorage = title.contains("хранилищ") || title.contains("непродан")
                 || title.contains("истек") || title.contains("мои товар")
-                || title.contains("expired") || title.contains("storage");
+                || title.contains("expired") || title.contains("storage")
+                || (hasRefreshOrBack && storageBtnInBottom < 0);
 
         if (relistState == RelistState.WAIT_MAIN_GUI && !inStorage) {
-            // На некоторых серверах /ah сразу открывает список или кнопку перевыставить
             int directRelist = findSlotByKeywords(handler, 0, containerSlots,
                     new String[]{"перевыставить вс", "перевыставить", "relist all", "relist"});
             if (directRelist >= 0 && !relistMode.isSelected(RELIST_TAKE)) {
@@ -411,9 +411,7 @@ public class AutoSell extends ModuleStructure {
                 return true;
             }
 
-            // Не нашли кнопку хранилища — закрываем
-            if (mc.player != null) mc.player.closeHandledScreen();
-            relistState = RelistState.IDLE;
+            finishRelistSoon();
             return true;
         }
 
@@ -430,10 +428,9 @@ public class AutoSell extends ModuleStructure {
                 }
             }
 
-            int itemSlot = findExpiredItemSlot(handler, containerSlots, inStorage);
+            int itemSlot = findExpiredItemSlot(handler, containerSlots, true);
             if (itemSlot >= 0 && relistClicksLeft > 0) {
                 relistClicksLeft--;
-                clickedStorageSlots.add(itemSlot);
                 clickSlot(handler, itemSlot);
                 stateEnteredMs = now;
                 guiTimer.reset();
@@ -449,7 +446,6 @@ public class AutoSell extends ModuleStructure {
     private void finishRelistSoon() {
         if (mc.player != null) mc.player.closeHandledScreen();
         relistState = RelistState.IDLE;
-        clickedStorageSlots.clear();
         relistTimer.reset();
         sellTimer.reset();
     }
@@ -479,7 +475,6 @@ public class AutoSell extends ModuleStructure {
         // Верхние ряды (исключая нижнюю панель навигации)
         int limit = Math.max(0, containerSlots - 9);
         for (int i = 0; i < limit; i++) {
-            if (clickedStorageSlots.contains(i)) continue;
             ItemStack st = handler.slots.get(i).getStack();
             if (st.isEmpty()) continue;
             Item item = st.getItem();
