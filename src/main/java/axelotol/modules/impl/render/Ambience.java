@@ -31,7 +31,7 @@ public class Ambience extends ModuleStructure {
     private static final String OFF = "Выкл";
     private static final double DAY = 24000.0;
     private static final double SMOOTHING = 0.16;
-    private static final int MAX_WIND_PARTICLES = 260;
+    private static final int MAX_WIND_PARTICLES = 900;
 
     SelectSetting preset = new SelectSetting("Атмосфера", "Готовые пресеты времени, погоды, неба, осадков и WetWorld")
             .value("Своя", "Дюна", "Метель", "Ветряно", "Сакура", "Ночной неон", "Золотой закат", "Кибер-дождь", "Затмение",
@@ -51,8 +51,8 @@ public class Ambience extends ModuleStructure {
             .selected(OFF);
 
     SliderSettings particlesDensity = new SliderSettings("Плотность частиц", "Количество частиц в воздухе")
-            .range(0.2F, 2.0F)
-            .setValue(1.0F)
+            .range(0.2F, 4.0F)
+            .setValue(1.25F)
             .visible(() -> !particlesMode.isSelected(OFF));
 
     SliderSettings particlesRadius = new SliderSettings("Радиус осадков", "Дальность спавна частиц вокруг игрока")
@@ -211,7 +211,7 @@ public class Ambience extends ModuleStructure {
         double windVx = (4.8 * wind * gust) * (Math.cos(timeSec * 0.15) * 0.35 + 0.75);
         double windVz = (2.6 * wind * gust) * (Math.sin(timeSec * 0.18) * 0.45 + 0.65);
 
-        int activeLimit = Math.min(MAX_WIND_PARTICLES, Math.max(24, Math.round(115 * particlesDensity.getValue())));
+        int activeLimit = Math.min(MAX_WIND_PARTICLES, Math.max(40, Math.round(220 * particlesDensity.getValue())));
         double radius = particlesRadius.getValue();
         double px = mc.player.getX();
         double py = mc.player.getY();
@@ -315,9 +315,9 @@ public class Ambience extends ModuleStructure {
                 p.streak = false;
                 int[] sakuraPalette = {0xFFFFB7D5, 0xFFFF8EC2, 0xFFFFD6E8, 0xFFF7A1C4};
                 p.color = sakuraPalette[random.nextInt(sakuraPalette.length)];
-                p.baseAlpha = 225;
-                p.size = 0.08f + random.nextFloat() * 0.055f;
-                p.aspect = 0.58f;
+                p.baseAlpha = 235;
+                p.size = 0.11f + random.nextFloat() * 0.075f;
+                p.aspect = 0.62f;
                 p.vx = (random.nextDouble() - 0.5) * 0.6;
                 p.vy = -0.85 - random.nextDouble() * 0.7;
                 p.vz = (random.nextDouble() - 0.5) * 0.6;
