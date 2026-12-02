@@ -77,7 +77,7 @@ public class Macros extends ModuleStructure {
         return null;
     }
 
-    private void refreshMacroList(boolean force) {
+    public void refreshMacroList(boolean force) {
         List<Macro> list = MacroRepository.getInstance().getMacroList();
         int hash = list.hashCode();
         if (!force && hash == lastMacroListHash) return;

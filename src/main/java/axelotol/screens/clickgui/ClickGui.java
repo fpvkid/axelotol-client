@@ -20,6 +20,7 @@ import axelotol.screens.clickgui.impl.v2.GuiLayout;
 import axelotol.screens.clickgui.impl.v2.ModuleBindOverlay;
 import axelotol.screens.clickgui.impl.v2.ModuleRow;
 import axelotol.screens.clickgui.impl.v2.SearchField;
+import axelotol.screens.clickgui.impl.v2.MacrosPage;
 import axelotol.screens.clickgui.impl.v2.ThemePage;
 import axelotol.screens.hud.NotificationCenter;
 import axelotol.screens.menu.Brand;
@@ -91,6 +92,7 @@ public class ClickGui extends Screen implements IMinecraft {
     private final Spring demoX = new Spring(300f, 10f), demoY = new Spring(160f, 10f), demoZoom = new Spring(0f, 10f);
     private final ModuleBindOverlay bindOverlay = new ModuleBindOverlay();
     private final ThemePage themePage = new ThemePage();
+    private final MacrosPage macrosPage = new MacrosPage();
     private final GuiAnimation openAnim = new GuiAnimation();
 
     private final Spring viewSwap = new Spring(1f, 24f);
@@ -370,7 +372,7 @@ public class ClickGui extends Screen implements IMinecraft {
     private ModuleCategory page() {
         if (searching() || railRow < UTIL_ROW || railRow >= UTIL_ROW + UTILS.length) return null;
         ModuleCategory cat = UTILS[railRow - UTIL_ROW];
-        return cat == ModuleCategory.THEME ? cat : null;
+        return (cat == ModuleCategory.THEME || cat == ModuleCategory.MACROS) ? cat : null;
     }
 
     private void restoreState() {
@@ -799,8 +801,9 @@ public class ClickGui extends Screen implements IMinecraft {
                 (contentH - chipH - g.scaled(20f) - g.railPad * 2f - g.railGap * (RAIL_COUNT - 1)) / slots);
         railH = g.scaled(12f) + g.railPad * 2f + slots * railRowH + g.railGap * (RAIL_COUNT - 1);
 
-        boolean pageView = page() != null;
-        boolean full = pageView || (searching() && visible.isEmpty());
+        ModuleCategory activePage = page();
+        boolean pageView = activePage != null;
+        boolean full = activePage == ModuleCategory.THEME || (searching() && visible.isEmpty());
         panelW = full ? 0f : (right - railX - g.railW - g.scaled(16f)) * 0.5f;
         panelX = right - panelW;
         panelTop = contentY;
@@ -1370,8 +1373,13 @@ public class ClickGui extends Screen implements IMinecraft {
     private void renderPage(ModuleCategory page, float mouseX, float mouseY, int alpha, GuiLayout g) {
         float scroll = listScroll.get();
         Ui.clipStart(listX - g.scaled(2f), listBodyY - g.scaled(2f), listW + g.scaled(8f), listH + g.scaled(4f));
-        pageContentH = themePage.render(listX, listBodyY, listW, listH, scroll, mouseX, mouseY,
-                        gridReveal.get(), alpha, lastDelta, g);
+        if (page == ModuleCategory.MACROS) {
+            pageContentH = macrosPage.render(listX, listBodyY, listW, listH, scroll, mouseX, mouseY,
+                    gridReveal.get(), alpha, g);
+        } else {
+            pageContentH = themePage.render(listX, listBodyY, listW, listH, scroll, mouseX, mouseY,
+                    gridReveal.get(), alpha, lastDelta, g);
+        }
         Ui.clipEnd();
 
         if (pageContentH > listH + 0.5f) {
@@ -1907,7 +1915,9 @@ public class ClickGui extends Screen implements IMinecraft {
         if (!Ui.hit(mouseX, mouseY, listX, listBodyY, listW, listH)) {
             return true;
         }
-        if (page != null) {
+        if (page == ModuleCategory.MACROS) {
+            macrosPage.click(mouseX, mouseY, button, g);
+        } else if (page != null) {
             String theme = themePage.click(mouseX, mouseY);
             if (theme != null && button == 0) applyTheme(theme);
         } else {
