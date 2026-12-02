@@ -12,6 +12,8 @@ import axelotol.modules.module.setting.implement.ButtonSetting;
 import axelotol.modules.module.setting.implement.SelectSetting;
 import axelotol.modules.module.setting.implement.SliderSettings;
 import axelotol.util.Instance;
+import axelotol.util.render.Render2D;
+import axelotol.util.ui.UiTheme;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
 import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.render.RenderLayers;
@@ -77,7 +79,7 @@ public class KnifeSkins extends ModuleStructure {
     }
 
     private final SelectSetting knife = new SelectSetting("Нож", "Модель и скин ножа CS2")
-            .value(KNIVES.keySet().toArray(String[]::new))
+            .value(buildKnifeOptions())
             .selected("Karambit");
 
     private final BooleanSetting onlySwords = new BooleanSetting("Только мечи", "Заменяет только мечи (иначе любой предмет в правой руке)")
@@ -117,7 +119,24 @@ public class KnifeSkins extends ModuleStructure {
     private int lastHotbarSlot = -1;
 
     public KnifeSkins() {
+        for (Map.Entry<String, KnifeEntry> e : KNIVES.entrySet()) {
+            Identifier slotTex = Identifier.of("axelotol", "textures/evocosmetic/melee/slot/" + e.getValue().tex() + ".png");
+            knife.art(e.getKey(), (x, y, w, h, a) -> {
+                float sz = Math.min(w, h);
+                Render2D.texture(slotTex, x + (w - sz) * 0.5f, y + (h - sz) * 0.5f, sz, sz, UiTheme.sheen(a));
+            });
+        }
         settings(knife, onlySwords, playAnims, inspectKey, inspectBtn, scale, posX, posY, posZ);
+    }
+
+    private static String[] buildKnifeOptions() {
+        String[] opts = new String[KNIVES.size() + 1];
+        opts[0] = "Нет";
+        int i = 1;
+        for (String name : KNIVES.keySet()) {
+            opts[i++] = name;
+        }
+        return opts;
     }
 
     public static KnifeSkins getInstance() {
@@ -139,6 +158,7 @@ public class KnifeSkins extends ModuleStructure {
 
     public boolean shouldReplace(Hand hand, ItemStack stack) {
         if (!isState() || hand != Hand.MAIN_HAND || stack == null || stack.isEmpty()) return false;
+        if ("Нет".equals(knife.getSelected())) return false;
         if (!onlySwords.isValue()) return true;
         return stack.isIn(ItemTags.SWORDS);
     }
