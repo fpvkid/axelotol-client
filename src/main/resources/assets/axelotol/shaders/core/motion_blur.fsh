@@ -47,11 +47,11 @@ void main() {
     if (mod(floor(flags * 0.5), 2.0) >= 0.5) {
         vec2 c = texCoord - 0.5;
         float radial = smoothstep(0.02, 0.22, dot(c, c));
-        vel *= mix(0.28, 1.0, radial);
+        vel *= mix(0.55, 1.0, radial);
     }
 
     float velLen = length(vel);
-    if (velLen < 0.0006) {
+    if (velLen < 0.0004) {
         fragColor = vec4(base, 1.0);
         return;
     }
@@ -62,20 +62,21 @@ void main() {
     }
 
     int count = clamp(int(params.z + 0.5), 4, 8);
-    float jitter = igNoise(gl_FragCoord.xy) - 0.5;
+    float jitter = igNoise(gl_FragCoord.xy);
 
     vec3 acc = base;
     float totalW = 1.0;
     for (int i = 1; i < 8; i++) {
         if (i >= count) break;
-        float t = ((float(i) + jitter) / float(count - 1)) - 0.5;
+        float t = (float(i) + jitter) / float(count);
         vec2 sampleUv = clamp(texCoord + vel * t, vec2(0.001), vec2(0.999));
         if (keepHand) {
             float sd = texture(DepthSampler, sampleUv).r;
             if (sd < extra.x) continue;
         }
-        acc += texture(SceneSampler, sampleUv).rgb;
-        totalW += 1.0;
+        float w = 1.0 - t * 0.35;
+        acc += texture(SceneSampler, sampleUv).rgb * w;
+        totalW += w;
     }
 
     fragColor = vec4(clamp(acc / totalW, 0.0, 1.0), 1.0);

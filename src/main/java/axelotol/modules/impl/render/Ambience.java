@@ -16,15 +16,21 @@ import axelotol.modules.module.setting.implement.SelectSetting;
 import axelotol.modules.module.setting.implement.SliderSettings;
 import axelotol.util.Instance;
 import axelotol.util.render.shader.AtmosphereRenderer;
+import net.minecraft.particle.ParticleTypes;
 
 import java.time.LocalTime;
+import java.util.Random;
 
 @FieldDefaults(level = AccessLevel.PRIVATE)
-@FunctionRegister(name = "Ambience", category = ModuleCategory.RENDER, description = "Время, погода, небо и туман мира")
+@FunctionRegister(name = "Ambience", category = ModuleCategory.RENDER, description = "Время, погода, небо, WetWorld, метель, сакура и готовые атмосферы")
 public class Ambience extends ModuleStructure {
     private static final String OFF = "Выкл";
     private static final double DAY = 24000.0;
     private static final double SMOOTHING = 0.16;
+
+    SelectSetting preset = new SelectSetting("Атмосфера", "Готовые пресеты времени, погоды, неба, осадков и WetWorld")
+            .value("Своя", "Сакура", "Метель", "Ночной неон", "Золотой закат", "Кибер-дождь", "Затмение")
+            .selected("Своя");
 
     SelectSetting time = new SelectSetting("Время", "Подмена времени суток на клиенте")
             .value(OFF, "Рассвет", "Полдень", "Закат", "Полночь", "Реальное")
@@ -33,6 +39,15 @@ public class Ambience extends ModuleStructure {
     SelectSetting weather = new SelectSetting("Погода", "Подмена погоды на клиенте")
             .value(OFF, "Ясно", "Дождь", "Гроза")
             .selected(OFF);
+
+    SelectSetting particlesMode = new SelectSetting("Осадки мира", "Красивые 3D-частицы метели или листков сакуры вокруг игрока")
+            .value(OFF, "Метель", "Листья сакуры", "Метель + Сакура")
+            .selected(OFF);
+
+    SliderSettings particlesDensity = new SliderSettings("Плотность частиц", "Количество снежинок или лепестков сакуры")
+            .range(0.2F, 2.0F)
+            .setValue(1.0F)
+            .visible(() -> !particlesMode.isSelected(OFF));
 
     SelectSetting sky = new SelectSetting("Небо", "Шейдер неба поверх мира")
             .value(OFF, "Аврора", "Галактика", "Синтвейв", "Затмение", "Облака")
@@ -96,7 +111,9 @@ public class Ambience extends ModuleStructure {
     MultiSelectSetting effects = new MultiSelectSetting("Эффекты", "Пост-эффекты экрана")
             .value("Размытие скорости", "Низкое HP", "Свечение");
 
+    final Random random = new Random();
     double animatedTime = 13000.0;
+    boolean applyingPreset;
 
     public static Ambience getInstance() {
         return Instance.get(Ambience.class);
@@ -104,8 +121,11 @@ public class Ambience extends ModuleStructure {
 
     public Ambience() {
         super();
+        preset.onChange(() -> applyPreset(preset.getSelected()));
         settings(
+                preset,
                 time, weather,
+                particlesMode, particlesDensity,
                 sky, skyColor, skyStrength, skySpeed,
                 wetWorld, wetIntensity, wetPuddles, wetRipples, wetTint,
                 fog, fogColor, fogRange,
@@ -135,8 +155,160 @@ public class Ambience extends ModuleStructure {
 
     @EventHandler
     public void onTick(TickEvent event) {
-        if (!overridesTime()) return;
-        animatedTime = wrap(animatedTime + shortest(targetTime() - animatedTime) * SMOOTHING);
+        if (overridesTime()) {
+            animatedTime = wrap(animatedTime + shortest(targetTime() - animatedTime) * SMOOTHING);
+        }
+        spawnAtmosphereParticles();
+    }
+
+    private void spawnAtmosphereParticles() {
+        if (mc.world == null || mc.player == null || mc.particleManager == null) return;
+        if (particlesMode.isSelected(OFF)) return;
+
+        boolean snow = particlesMode.isSelected("Метель") || particlesMode.isSelected("Метель + Сакура");
+        boolean sakura = particlesMode.isSelected("Листья сакуры") || particlesMode.isSelected("Метель + Сакура");
+        float density = particlesDensity.getValue();
+
+        double px = mc.player.getX();
+        double py = mc.player.getY();
+        double pz = mc.player.getZ();
+
+        if (snow) {
+            int count = Math.max(1, Math.round(14 * density));
+            for (int i = 0; i < count; i++) {
+                double x = px + (random.nextDouble() - 0.5) * 28.0;
+                double y = py + 1.0 + random.nextDouble() * 12.0;
+                double z = pz + (random.nextDouble() - 0.5) * 28.0;
+                double vx = 0.14 + random.nextDouble() * 0.08;
+                double vy = -0.05 - random.nextDouble() * 0.05;
+                double vz = 0.08 + random.nextDouble() * 0.06;
+                mc.particleManager.addParticle(ParticleTypes.SNOWFLAKE, x, y, z, vx, vy, vz);
+            }
+        }
+        if (sakura) {
+            int count = Math.max(1, Math.round(7 * density));
+            for (int i = 0; i < count; i++) {
+                double x = px + (random.nextDouble() - 0.5) * 26.0;
+                double y = py + 2.5 + random.nextDouble() * 11.0;
+                double z = pz + (random.nextDouble() - 0.5) * 26.0;
+                double vx = 0.03 + (random.nextDouble() - 0.5) * 0.04;
+                double vy = -0.02 - random.nextDouble() * 0.02;
+                double vz = 0.02 + (random.nextDouble() - 0.5) * 0.04;
+                mc.particleManager.addParticle(ParticleTypes.CHERRY_LEAVES, x, y, z, vx, vy, vz);
+            }
+        }
+    }
+
+    private void applyPreset(String name) {
+        if (applyingPreset || "Своя".equals(name)) return;
+        applyingPreset = true;
+        try {
+            switch (name) {
+                case "Сакура" -> {
+                    time.selected("Рассвет");
+                    weather.selected("Ясно");
+                    particlesMode.selected("Листья сакуры");
+                    particlesDensity.setValue(1.1F);
+                    sky.selected("Облака");
+                    skyColor.setColor(0xFFFF9EC7);
+                    skyStrength.setValue(0.55F);
+                    skySpeed.setValue(0.9F);
+                    wetWorld.setValue(false);
+                    fog.setValue(true);
+                    fogColor.setColor(0xFFFFC4DC);
+                    fogRange.setValue(180F);
+                    atmoGlow.setValue(0.55F);
+                    saturation.setValue(1.15F);
+                }
+                case "Метель" -> {
+                    time.selected("Полночь");
+                    weather.selected("Дождь");
+                    particlesMode.selected("Метель");
+                    particlesDensity.setValue(1.4F);
+                    sky.selected("Аврора");
+                    skyColor.setColor(0xFF9AD8FF);
+                    skyStrength.setValue(0.75F);
+                    skySpeed.setValue(1.2F);
+                    wetWorld.setValue(false);
+                    fog.setValue(true);
+                    fogColor.setColor(0xFFD6EAFF);
+                    fogRange.setValue(85F);
+                    atmoGlow.setValue(0.45F);
+                    saturation.setValue(0.90F);
+                }
+                case "Ночной неон" -> {
+                    time.selected("Полночь");
+                    weather.selected("Дождь");
+                    particlesMode.selected(OFF);
+                    sky.selected("Галактика");
+                    skyColor.setColor(0xFF7B5CFF);
+                    skyStrength.setValue(0.90F);
+                    skySpeed.setValue(1.0F);
+                    wetWorld.setValue(true);
+                    wetIntensity.setValue(0.75F);
+                    wetPuddles.setValue(0.65F);
+                    wetRipples.setValue(true);
+                    wetTint.setColor(0xFFA86BFF);
+                    fog.setValue(true);
+                    fogColor.setColor(0xFF282048);
+                    fogRange.setValue(150F);
+                    atmoGlow.setValue(0.45F);
+                    saturation.setValue(1.20F);
+                }
+                case "Золотой закат" -> {
+                    time.selected("Закат");
+                    weather.selected("Ясно");
+                    particlesMode.selected(OFF);
+                    sky.selected("Облака");
+                    skyColor.setColor(0xFFFF944D);
+                    skyStrength.setValue(0.60F);
+                    skySpeed.setValue(0.85F);
+                    wetWorld.setValue(false);
+                    fog.setValue(true);
+                    fogColor.setColor(0xFFFFB07A);
+                    fogRange.setValue(210F);
+                    atmoGlow.setValue(0.65F);
+                    saturation.setValue(1.18F);
+                }
+                case "Кибер-дождь" -> {
+                    time.selected("Полночь");
+                    weather.selected("Гроза");
+                    particlesMode.selected(OFF);
+                    sky.selected("Синтвейв");
+                    skyColor.setColor(0xFFFF3E9D);
+                    skyStrength.setValue(0.85F);
+                    skySpeed.setValue(1.1F);
+                    wetWorld.setValue(true);
+                    wetIntensity.setValue(0.85F);
+                    wetPuddles.setValue(0.75F);
+                    wetRipples.setValue(true);
+                    wetTint.setColor(0xFFFF4DA6);
+                    fog.setValue(true);
+                    fogColor.setColor(0xFF20183A);
+                    fogRange.setValue(130F);
+                    atmoGlow.setValue(0.50F);
+                    saturation.setValue(1.25F);
+                }
+                case "Затмение" -> {
+                    time.selected("Полночь");
+                    weather.selected("Ясно");
+                    particlesMode.selected(OFF);
+                    sky.selected("Затмение");
+                    skyColor.setColor(0xFFFF8833);
+                    skyStrength.setValue(0.95F);
+                    skySpeed.setValue(1.0F);
+                    wetWorld.setValue(false);
+                    fog.setValue(true);
+                    fogColor.setColor(0xFF14101C);
+                    fogRange.setValue(140F);
+                    atmoGlow.setValue(0.40F);
+                    saturation.setValue(1.10F);
+                }
+            }
+            animatedTime = targetTime();
+        } finally {
+            applyingPreset = false;
+        }
     }
 
     @EventHandler

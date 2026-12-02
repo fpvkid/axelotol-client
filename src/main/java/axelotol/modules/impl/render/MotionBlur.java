@@ -18,12 +18,12 @@ import axelotol.util.render.shader.MotionBlurRenderer;
 )
 public class MotionBlur extends ModuleStructure {
     private final SliderSettings strength = new SliderSettings("Сила", "Интенсивность размытия движения")
-            .range(0.1F, 1.5F)
-            .setValue(0.65F);
+            .range(0.2F, 3.5F)
+            .setValue(1.65F);
 
     private final SliderSettings maxRadius = new SliderSettings("Макс. сдвиг", "Ограничение длины размытия для чёткости картинки")
-            .range(0.01F, 0.08F)
-            .setValue(0.035F);
+            .range(0.02F, 0.18F)
+            .setValue(0.095F);
 
     private final SelectSetting quality = new SelectSetting("Качество", "Количество сэмплов GPU (баланс плавности и FPS)")
             .value("Быстрое (4)", "Баланс (6)", "Ультра (8)")
@@ -33,7 +33,7 @@ public class MotionBlur extends ModuleStructure {
             .setValue(true);
 
     private final BooleanSetting radialMode = new BooleanSetting("От центра", "Смягчает размытие в центре экрана для прицеливания")
-            .setValue(true);
+            .setValue(false);
 
     public MotionBlur() {
         settings(strength, maxRadius, quality, keepHandSharp, radialMode);
