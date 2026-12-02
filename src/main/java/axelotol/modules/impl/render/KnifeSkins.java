@@ -31,7 +31,7 @@ import java.util.Set;
 
 @FunctionRegister(
         name = "KnifeSkins",
-        category = ModuleCategory.RENDER,
+        category = ModuleCategory.ACCESSORIES,
         description = "3D-модели и анимации ножей из CS2 вместо меча в руке"
 )
 public class KnifeSkins extends ModuleStructure {
