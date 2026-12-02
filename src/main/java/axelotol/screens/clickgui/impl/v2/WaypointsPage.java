@@ -77,7 +77,13 @@ public final class WaypointsPage {
 
             float dotSz = g.scaled(4.5f);
             int col = wp.enabled() ? (wp.color() | (alpha << 24)) : UiTheme.textGhost(alpha);
-            Ui.fill(x + g.scaled(6f), curY + (cardH - dotSz) * 0.5f, dotSz, dotSz, dotSz * 0.5f, col);
+            if (wp.name().startsWith("Смерть")) {
+                axelotol.modules.impl.misc.Waypoints.drawSkullIcon(
+                        x + g.scaled(8.2f), curY + cardH * 0.5f, g.scaled(7.5f),
+                        wp.enabled() ? 0xFFF2F4FA : UiTheme.textGhost(alpha));
+            } else {
+                Ui.fill(x + g.scaled(6f), curY + (cardH - dotSz) * 0.5f, dotSz, dotSz, dotSz * 0.5f, col);
+            }
 
             float padX = g.scaled(14f);
             float delX = x + w - g.scaled(6f) - btnSz;

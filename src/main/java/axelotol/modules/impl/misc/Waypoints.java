@@ -41,8 +41,18 @@ public class Waypoints extends ModuleStructure {
 
     private final BooleanSetting deathWaypoint = new BooleanSetting(
             "Метка смерти",
-            "Автоматически сохраняет место последней смерти"
+            "Автоматически сохраняет место смерти"
     ).setValue(true);
+
+    private final BooleanSetting onlyLastDeath = new BooleanSetting(
+            "Только последняя смерть",
+            "Оставляет только одно последнее место смерти (иначе хранит несколько)"
+    ).setValue(true).visible(deathWaypoint::isValue);
+
+    private final SliderSettings maxDeathWaypoints = new SliderSettings(
+            "Кол-во меток смерти",
+            "Сколько последних мест смерти хранить"
+    ).range(1f, 10f).setValue(3f).visible(() -> deathWaypoint.isValue() && !onlyLastDeath.isValue());
 
     private final BooleanSetting chatCoords = new BooleanSetting(
             "Ловить из чата",
@@ -71,9 +81,10 @@ public class Waypoints extends ModuleStructure {
 
     private boolean wasDead;
     private int chatCounter = 1;
+    private int deathCounter = 1;
 
     public Waypoints() {
-        settings(deathWaypoint, chatCoords, renderBeam, renderHudTag, hudCompass, tagScale);
+        settings(deathWaypoint, onlyLastDeath, maxDeathWaypoints, chatCoords, renderBeam, renderHudTag, hudCompass, tagScale);
     }
 
     @EventHandler
@@ -85,9 +96,28 @@ public class Waypoints extends ModuleStructure {
             double y = Math.round(mc.player.getY() * 10.0) / 10.0;
             double z = Math.round(mc.player.getZ() * 10.0) / 10.0;
             String dim = WaypointRepository.currentDimension();
-            WaypointRepository.getInstance().addOrReplace(new Waypoint(
-                    "Смерть", x, y, z, dim, 0xFFFF5252, true, true, System.currentTimeMillis()
-            ));
+            WaypointRepository repo = WaypointRepository.getInstance();
+            if (onlyLastDeath.isValue()) {
+                repo.all().removeIf(w -> w.name().startsWith("Смерть"));
+                repo.addOrReplace(new Waypoint(
+                        "Смерть", x, y, z, dim, 0xFFFF5252, true, true, System.currentTimeMillis()
+                ));
+            } else {
+                String label = "Смерть #" + (deathCounter++);
+                repo.addOrReplace(new Waypoint(
+                        label, x, y, z, dim, 0xFFFF5252, true, true, System.currentTimeMillis()
+                ));
+                int max = Math.max(1, (int) maxDeathWaypoints.getValue());
+                List<Waypoint> deaths = repo.all().stream()
+                        .filter(w -> w.name().startsWith("Смерть"))
+                        .sorted((a, b) -> Long.compare(a.createdAtMs(), b.createdAtMs()))
+                        .toList();
+                if (deaths.size() > max) {
+                    for (int i = 0; i < deaths.size() - max; i++) {
+                        repo.remove(deaths.get(i).name());
+                    }
+                }
+            }
             NotificationCenter.get().info("Вейпоинт смерти сохранён: " + (int) x + " " + (int) y + " " + (int) z, 3000L);
         }
         wasDead = dead;
@@ -191,32 +221,67 @@ public class Waypoints extends ModuleStructure {
             boolean onScreen = screen.z > 0.0 && screen.z < 1.0
                     && screen.x >= 0 && screen.x <= sw && screen.y >= 0 && screen.y <= sh;
 
+            boolean isDeath = wp.name().startsWith("Смерть");
             if (onScreen && renderHudTag.isValue()) {
                 String text = wp.name() + " · " + (int) Math.round(dist) + "м";
                 float fontSize = 6.2f * sc;
                 float tw = Ui.boldWidth(text, fontSize);
+                float iconW = isDeath ? 9f * sc : 0f;
                 float padX = 5f * sc;
                 float padY = 2.5f * sc;
-                float bw = tw + padX * 2f;
+                float bw = tw + padX * 2f + iconW;
                 float bh = fontSize + padY * 2f;
                 float bx = (float) screen.x - bw * 0.5f;
                 float by = (float) screen.y - bh * 0.5f;
 
                 Render2D.rect(bx, by, bw, bh, 0xCC121218);
                 Render2D.rect(bx, by, 2.2f * sc, bh, wp.color() | 0xFF000000);
-                Ui.boldCenteredRow(text, bx + 1f, by, bw, bh, fontSize, 0xFFF2F4FA);
+                if (isDeath) {
+                    drawSkullIcon(bx + padX + 3.5f * sc, by + bh * 0.5f, 7.0f * sc, 0xFFF2F4FA);
+                    Ui.boldRow(text, bx + padX + iconW, by, bh, fontSize, 0xFFF2F4FA);
+                } else {
+                    Ui.boldCenteredRow(text, bx + 1f, by, bw, bh, fontSize, 0xFFF2F4FA);
+                }
             } else if (!onScreen && hudCompass.isValue()) {
                 double dx = wp.x() - mc.player.getX();
                 double dz = wp.z() - mc.player.getZ();
-                double angle = Math.atan2(dz, dx) - Math.toRadians(mc.player.getYaw() + 90f);
-                float r = 46f;
+                double yawRad = Math.toRadians(mc.player.getYaw());
+                double fwdX = -Math.sin(yawRad);
+                double fwdZ = Math.cos(yawRad);
+                double rightX = -fwdZ;
+                double rightZ = fwdX;
+                double sx = dx * rightX + dz * rightZ;
+                double sy = -(dx * fwdX + dz * fwdZ);
+                double angle = Math.atan2(sy, sx);
+
+                float r = 48f;
                 float px = sw * 0.5f + (float) Math.cos(angle) * r;
                 float py = sh * 0.5f + (float) Math.sin(angle) * r;
-                float dot = 4.5f * sc;
-                Render2D.rect(px - dot * 0.5f, py - dot * 0.5f, dot, dot, wp.color() | 0xFF000000);
+                int arrowCol = wp.color() | 0xFF000000;
+                axelotol.util.render.icon.Icon.ARROW_UP.drawSpinning(
+                        px, py, 9.5f * sc, arrowCol, (float) Math.toDegrees(angle) + 90f);
+
+                if (isDeath) {
+                    drawSkullIcon(px, py - 8.5f * sc, 6.5f * sc, 0xFFF2F4FA);
+                }
                 String shortTxt = wp.name() + " " + (int) Math.round(dist) + "м";
-                Ui.textCentered(shortTxt, px, py + dot + 2f, 5.2f * sc, 0xFFEAECEF);
+                Ui.textCentered(shortTxt, px, py + 7.5f * sc, 5.2f * sc, 0xFFEAECEF);
             }
         }
+    }
+
+    public static void drawSkullIcon(float cx, float cy, float size, int color) {
+        float u = size / 8f;
+        int col = color | 0xFF000000;
+        // Череп + челюсть (пиксельный скелетик)
+        Render2D.rect(cx - 3f * u, cy - 3.5f * u, 6f * u, 4.5f * u, col);
+        Render2D.rect(cx - 2f * u, cy + 1f * u, 4f * u, 2f * u, col);
+        // Глазницы и зубы (тёмные)
+        int eye = 0xFF181820;
+        Render2D.rect(cx - 2.2f * u, cy - 1.5f * u, 1.5f * u, 1.5f * u, eye);
+        Render2D.rect(cx + 0.7f * u, cy - 1.5f * u, 1.5f * u, 1.5f * u, eye);
+        Render2D.rect(cx - 0.5f * u, cy + 0.2f * u, 1f * u, 0.9f * u, eye);
+        Render2D.rect(cx - 1.1f * u, cy + 1.9f * u, 0.7f * u, 1.1f * u, eye);
+        Render2D.rect(cx + 0.4f * u, cy + 1.9f * u, 0.7f * u, 1.1f * u, eye);
     }
 }
