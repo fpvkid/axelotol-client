@@ -14,22 +14,26 @@ import axelotol.modules.module.setting.implement.ColorSetting;
 import axelotol.modules.module.setting.implement.MultiSelectSetting;
 import axelotol.modules.module.setting.implement.SelectSetting;
 import axelotol.modules.module.setting.implement.SliderSettings;
+import axelotol.util.ColorUtil;
 import axelotol.util.Instance;
+import axelotol.util.render.Render3D;
 import axelotol.util.render.shader.AtmosphereRenderer;
-import net.minecraft.particle.ParticleTypes;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.math.Vec3d;
 
 import java.time.LocalTime;
 import java.util.Random;
 
 @FieldDefaults(level = AccessLevel.PRIVATE)
-@FunctionRegister(name = "Ambience", category = ModuleCategory.RENDER, description = "Время, погода, небо, WetWorld, метель, сакура и готовые атмосферы")
+@FunctionRegister(name = "Ambience", category = ModuleCategory.RENDER, description = "Время, погода, небо, WetWorld, метель, дюна, листья на ветру и готовые атмосферы")
 public class Ambience extends ModuleStructure {
     private static final String OFF = "Выкл";
     private static final double DAY = 24000.0;
     private static final double SMOOTHING = 0.16;
+    private static final int MAX_WIND_PARTICLES = 260;
 
     SelectSetting preset = new SelectSetting("Атмосфера", "Готовые пресеты времени, погоды, неба, осадков и WetWorld")
-            .value("Своя", "Сакура", "Метель", "Ночной неон", "Золотой закат", "Кибер-дождь", "Затмение",
+            .value("Своя", "Дюна", "Метель", "Ветряно", "Сакура", "Ночной неон", "Золотой закат", "Кибер-дождь", "Затмение",
                     "Кровавая луна", "Глубокий космос", "Ретро VHS", "Изумрудная аврора")
             .selected("Своя");
 
@@ -41,18 +45,23 @@ public class Ambience extends ModuleStructure {
             .value(OFF, "Ясно", "Дождь", "Гроза")
             .selected(OFF);
 
-    SelectSetting particlesMode = new SelectSetting("Осадки мира", "Красивые 3D-частицы метели или листков сакуры вокруг игрока")
-            .value(OFF, "Метель", "Листья сакуры", "Метель + Сакура")
+    SelectSetting particlesMode = new SelectSetting("Осадки мира", "Не-ванильные 3D-частицы с ветром: метель, листья, песчаная буря")
+            .value(OFF, "Метель", "Листья сакуры", "Ветряно", "Песчаная буря", "Метель + Сакура")
             .selected(OFF);
 
-    SliderSettings particlesDensity = new SliderSettings("Плотность частиц", "Количество снежинок или лепестков сакуры")
+    SliderSettings particlesDensity = new SliderSettings("Плотность частиц", "Количество частиц в воздухе")
             .range(0.2F, 2.0F)
             .setValue(1.0F)
             .visible(() -> !particlesMode.isSelected(OFF));
 
-    SliderSettings particlesRadius = new SliderSettings("Радиус осадков", "Дальность спавна метели и листков сакуры вокруг игрока")
+    SliderSettings particlesRadius = new SliderSettings("Радиус осадков", "Дальность спавна частиц вокруг игрока")
             .range(12, 48)
             .setValue(30)
+            .visible(() -> !particlesMode.isSelected(OFF));
+
+    SliderSettings windPower = new SliderSettings("Сила ветра", "Скорость и наклон порывов ветра")
+            .range(0.0F, 2.5F)
+            .setValue(1.25F)
             .visible(() -> !particlesMode.isSelected(OFF));
 
     SelectSetting sky = new SelectSetting("Небо", "Шейдер неба поверх мира")
@@ -118,6 +127,8 @@ public class Ambience extends ModuleStructure {
             .value("Размытие скорости", "Низкое HP", "Свечение", "Виньетка", "Хроматика", "VHS / Ретро", "Лучи света", "Зернистость");
 
     final Random random = new Random();
+    final WindParticle[] windPool = new WindParticle[MAX_WIND_PARTICLES];
+    long lastParticleNs;
     double animatedTime = 13000.0;
     boolean applyingPreset;
 
@@ -127,11 +138,14 @@ public class Ambience extends ModuleStructure {
 
     public Ambience() {
         super();
+        for (int i = 0; i < MAX_WIND_PARTICLES; i++) {
+            windPool[i] = new WindParticle();
+        }
         preset.onChange(() -> applyPreset(preset.getSelected()));
         settings(
                 preset,
                 time, weather,
-                particlesMode, particlesDensity, particlesRadius,
+                particlesMode, particlesDensity, particlesRadius, windPower,
                 sky, skyColor, skyStrength, skySpeed,
                 wetWorld, wetIntensity, wetPuddles, wetRipples, wetTint,
                 fog, fogColor, fogRange,
@@ -151,12 +165,14 @@ public class Ambience extends ModuleStructure {
             mc.world.setRainGradient(mc.world.getLevelProperties().isRaining() ? 1.0f : 0.0f);
             mc.world.setThunderGradient(mc.world.getLevelProperties().isThundering() ? 1.0f : 0.0f);
         }
+        clearWindParticles();
         AtmosphereRenderer.getInstance().invalidate();
     }
 
     @EventHandler
     public void onWorldLoad(WorldLoadEvent event) {
         animatedTime = targetTime();
+        clearWindParticles();
     }
 
     @EventHandler
@@ -164,45 +180,186 @@ public class Ambience extends ModuleStructure {
         if (overridesTime()) {
             animatedTime = wrap(animatedTime + shortest(targetTime() - animatedTime) * SMOOTHING);
         }
-        spawnAtmosphereParticles();
     }
 
-    private void spawnAtmosphereParticles() {
-        if (mc.world == null || mc.player == null || mc.particleManager == null) return;
-        if (particlesMode.isSelected(OFF)) return;
+    private void clearWindParticles() {
+        for (WindParticle p : windPool) {
+            p.active = false;
+        }
+        lastParticleNs = 0L;
+    }
 
-        boolean snow = particlesMode.isSelected("Метель") || particlesMode.isSelected("Метель + Сакура");
-        boolean sakura = particlesMode.isSelected("Листья сакуры") || particlesMode.isSelected("Метель + Сакура");
-        float density = particlesDensity.getValue();
-        double span = particlesRadius.getValue() * 2.0;
-        double areaScale = Math.max(1.0, (particlesRadius.getValue() / 16.0));
+    private void updateAndRenderWindParticles() {
+        if (mc.world == null || mc.player == null) return;
+        if (particlesMode.isSelected(OFF)) {
+            if (lastParticleNs != 0L) clearWindParticles();
+            return;
+        }
 
+        long nowNs = System.nanoTime();
+        float dt = lastParticleNs == 0L ? 0.016f : MathHelper.clamp((nowNs - lastParticleNs) / 1_000_000_000.0f, 0.001f, 0.05f);
+        lastParticleNs = nowNs;
+
+        float timeSec = (System.currentTimeMillis() % 600_000L) / 1000.0f;
+        float wind = windPower.getValue();
+        float gust = 0.75f + 0.45f * (float) Math.sin(timeSec * 0.7f) + 0.2f * (float) Math.cos(timeSec * 1.9f);
+        double windVx = (4.8 * wind * gust) * (Math.cos(timeSec * 0.15) * 0.35 + 0.75);
+        double windVz = (2.6 * wind * gust) * (Math.sin(timeSec * 0.18) * 0.45 + 0.65);
+
+        int activeLimit = Math.min(MAX_WIND_PARTICLES, Math.max(24, Math.round(115 * particlesDensity.getValue())));
+        double radius = particlesRadius.getValue();
         double px = mc.player.getX();
         double py = mc.player.getY();
         double pz = mc.player.getZ();
 
-        if (snow) {
-            int count = Math.max(1, Math.round(18 * density * (float) areaScale));
-            for (int i = 0; i < count; i++) {
-                double x = px + (random.nextDouble() - 0.5) * span;
-                double y = py - 2.0 + random.nextDouble() * 18.0;
-                double z = pz + (random.nextDouble() - 0.5) * span;
-                double vx = 0.14 + random.nextDouble() * 0.08;
-                double vy = -0.05 - random.nextDouble() * 0.05;
-                double vz = 0.08 + random.nextDouble() * 0.06;
-                mc.particleManager.addParticle(ParticleTypes.SNOWFLAKE, x, y, z, vx, vy, vz);
+        Vec3d camPos = mc.gameRenderer.getCamera().getCameraPos();
+        org.joml.Quaternionf camRot = mc.gameRenderer.getCamera().getRotation();
+        org.joml.Vector3f rightVec = camRot.transform(new org.joml.Vector3f(1f, 0f, 0f));
+        org.joml.Vector3f upVec = camRot.transform(new org.joml.Vector3f(0f, 1f, 0f));
+
+        String mode = particlesMode.getSelected();
+
+        for (int i = 0; i < activeLimit; i++) {
+            WindParticle p = windPool[i];
+            if (!p.active || p.age >= p.maxAge || Math.abs(p.x - px) > radius + 6 || Math.abs(p.z - pz) > radius + 6) {
+                respawnWindParticle(p, mode, px, py, pz, radius, wind);
+            }
+
+            p.age += dt;
+            float lifeFrac = MathHelper.clamp(p.age / Math.max(0.1f, p.maxAge), 0f, 1f);
+            float fade = (float) Math.sin(lifeFrac * Math.PI);
+
+            double swayX = Math.sin(timeSec * 2.8 + p.phase) * p.swirl;
+            double swayZ = Math.cos(timeSec * 2.4 + p.phase * 1.3) * p.swirl;
+            double vx = p.vx + windVx * p.windFactor + swayX;
+            double vy = p.vy + Math.sin(timeSec * 3.1 + p.phase) * p.flutterY;
+            double vz = p.vz + windVz * p.windFactor + swayZ;
+
+            p.x += vx * dt;
+            p.y += vy * dt;
+            p.z += vz * dt;
+            p.angle += p.spin * dt;
+
+            int alpha = Math.max(0, Math.min(255, Math.round(p.baseAlpha * fade)));
+            if (alpha < 6) continue;
+            int col = ColorUtil.withAlpha(p.color, alpha);
+
+            if (p.streak) {
+                double sx = p.x - vx * 0.045;
+                double sy = p.y - vy * 0.045;
+                double sz = p.z - vz * 0.045;
+                Render3D.drawLine(p.x, p.y, p.z, sx, sy, sz, col, ColorUtil.withAlpha(p.color, alpha / 4), p.size * 10f, true);
+            } else {
+                float s = p.size;
+                float cos = (float) Math.cos(p.angle);
+                float sin = (float) Math.sin(p.angle);
+                double rx = (rightVec.x * cos - upVec.x * sin) * s;
+                double ry = (rightVec.y * cos - upVec.y * sin) * s;
+                double rz = (rightVec.z * cos - upVec.z * sin) * s;
+                double ux = (rightVec.x * sin + upVec.x * cos) * s * p.aspect;
+                double uy = (rightVec.y * sin + upVec.y * cos) * s * p.aspect;
+                double uz = (rightVec.z * sin + upVec.z * cos) * s * p.aspect;
+
+                // Skip particles right inside camera near plane
+                double dCamSq = (p.x - camPos.x) * (p.x - camPos.x) + (p.y - camPos.y) * (p.y - camPos.y) + (p.z - camPos.z) * (p.z - camPos.z);
+                if (dCamSq < 1.2) continue;
+
+                Render3D.drawQuad(
+                        p.x - rx - ux, p.y - ry - uy, p.z - rz - uz,
+                        p.x + rx - ux, p.y + ry - uy, p.z + rz - uz,
+                        p.x + rx + ux, p.y + ry + uy, p.z + rz + uz,
+                        p.x - rx + ux, p.y - ry + uy, p.z - rz + uz,
+                        col, true
+                );
             }
         }
-        if (sakura) {
-            int count = Math.max(1, Math.round(9 * density * (float) areaScale));
-            for (int i = 0; i < count; i++) {
-                double x = px + (random.nextDouble() - 0.5) * span;
-                double y = py + 1.0 + random.nextDouble() * 16.0;
-                double z = pz + (random.nextDouble() - 0.5) * span;
-                double vx = 0.03 + (random.nextDouble() - 0.5) * 0.04;
-                double vy = -0.02 - random.nextDouble() * 0.02;
-                double vz = 0.02 + (random.nextDouble() - 0.5) * 0.04;
-                mc.particleManager.addParticle(ParticleTypes.CHERRY_LEAVES, x, y, z, vx, vy, vz);
+    }
+
+    private void respawnWindParticle(WindParticle p, String mode, double px, double py, double pz, double radius, float wind) {
+        p.active = true;
+        p.age = random.nextFloat() * 0.4f;
+        p.maxAge = 2.2f + random.nextFloat() * 2.6f;
+        p.x = px + (random.nextDouble() - 0.5) * radius * 2.0 - wind * 2.5;
+        p.y = py - 1.5 + random.nextDouble() * 17.0;
+        p.z = pz + (random.nextDouble() - 0.5) * radius * 2.0 - wind * 1.5;
+        p.phase = random.nextFloat() * 6.283f;
+        p.angle = random.nextFloat() * 6.283f;
+
+        String kind = mode;
+        if ("Метель + Сакура".equals(mode)) {
+            kind = random.nextFloat() < 0.65f ? "Метель" : "Листья сакуры";
+        }
+
+        switch (kind) {
+            case "Метель" -> {
+                boolean isStreak = random.nextFloat() < 0.28f;
+                p.streak = isStreak;
+                p.color = random.nextFloat() < 0.25f ? 0xFFCFE8FF : 0xFFFFFFFF;
+                p.baseAlpha = isStreak ? 145 : 215;
+                p.size = isStreak ? 0.16f : (0.045f + random.nextFloat() * 0.05f);
+                p.aspect = 1.0f;
+                p.vx = (random.nextDouble() - 0.5) * 0.8;
+                p.vy = -1.8 - random.nextDouble() * 1.6;
+                p.vz = (random.nextDouble() - 0.5) * 0.8;
+                p.windFactor = isStreak ? 1.55 : (0.85 + random.nextDouble() * 0.5);
+                p.swirl = 1.2;
+                p.flutterY = 0.25;
+                p.spin = (random.nextFloat() - 0.5f) * 3.0f;
+            }
+            case "Листья сакуры" -> {
+                p.streak = false;
+                int[] sakuraPalette = {0xFFFFB7D5, 0xFFFF8EC2, 0xFFFFD6E8, 0xFFF7A1C4};
+                p.color = sakuraPalette[random.nextInt(sakuraPalette.length)];
+                p.baseAlpha = 225;
+                p.size = 0.08f + random.nextFloat() * 0.055f;
+                p.aspect = 0.58f;
+                p.vx = (random.nextDouble() - 0.5) * 0.6;
+                p.vy = -0.85 - random.nextDouble() * 0.7;
+                p.vz = (random.nextDouble() - 0.5) * 0.6;
+                p.windFactor = 0.55 + random.nextDouble() * 0.4;
+                p.swirl = 1.35;
+                p.flutterY = 0.45;
+                p.spin = (random.nextFloat() < 0.5f ? -1f : 1f) * (1.8f + random.nextFloat() * 2.4f);
+            }
+            case "Ветряно" -> {
+                boolean isGust = random.nextFloat() < 0.30f;
+                p.streak = isGust;
+                if (isGust) {
+                    p.color = 0xFFDFF4FF;
+                    p.baseAlpha = 110;
+                    p.size = 0.14f;
+                    p.vy = (random.nextDouble() - 0.5) * 0.4;
+                    p.windFactor = 1.9;
+                } else {
+                    int[] leafPalette = {0xFF7FD957, 0xFFA3E063, 0xFFF2B644, 0xFFE87A3C, 0xFF5DC46E};
+                    p.color = leafPalette[random.nextInt(leafPalette.length)];
+                    p.baseAlpha = 230;
+                    p.size = 0.085f + random.nextFloat() * 0.055f;
+                    p.aspect = 0.55f;
+                    p.vy = -0.65 - random.nextDouble() * 0.75;
+                    p.windFactor = 0.9 + random.nextDouble() * 0.55;
+                }
+                p.vx = (random.nextDouble() - 0.5) * 0.7;
+                p.vz = (random.nextDouble() - 0.5) * 0.7;
+                p.swirl = 1.65;
+                p.flutterY = 0.55;
+                p.spin = (random.nextFloat() - 0.5f) * 5.0f;
+            }
+            case "Песчаная буря" -> {
+                boolean isDustStreak = random.nextFloat() < 0.35f;
+                p.streak = isDustStreak;
+                int[] dunePalette = {0xFFF2B866, 0xFFE59E49, 0xFFFFD38C, 0xFFD4893B};
+                p.color = dunePalette[random.nextInt(dunePalette.length)];
+                p.baseAlpha = isDustStreak ? 130 : 195;
+                p.size = isDustStreak ? 0.15f : (0.04f + random.nextFloat() * 0.045f);
+                p.aspect = 1.0f;
+                p.vx = (random.nextDouble() - 0.5) * 0.8;
+                p.vy = -0.35 - random.nextDouble() * 0.65;
+                p.vz = (random.nextDouble() - 0.5) * 0.8;
+                p.windFactor = isDustStreak ? 1.85 : (1.1 + random.nextDouble() * 0.5);
+                p.swirl = 1.4;
+                p.flutterY = 0.35;
+                p.spin = (random.nextFloat() - 0.5f) * 3.5f;
             }
         }
     }
@@ -212,6 +369,44 @@ public class Ambience extends ModuleStructure {
         applyingPreset = true;
         try {
             switch (name) {
+                case "Дюна" -> {
+                    time.selected("Закат");
+                    weather.selected("Ясно");
+                    particlesMode.selected("Песчаная буря");
+                    particlesDensity.setValue(1.45F);
+                    particlesRadius.setValue(30F);
+                    windPower.setValue(1.8F);
+                    sky.selected("Облака");
+                    skyColor.setColor(0xFFE89B48);
+                    skyStrength.setValue(0.75F);
+                    skySpeed.setValue(1.15F);
+                    wetWorld.setValue(false);
+                    fog.setValue(true);
+                    fogColor.setColor(0xFFD99A58);
+                    fogRange.setValue(72F);
+                    atmoGlow.setValue(0.70F);
+                    saturation.setValue(1.22F);
+                    effects.selected("Лучи света", "Виньетка", "Зернистость");
+                }
+                case "Ветряно" -> {
+                    time.selected("Закат");
+                    weather.selected("Ясно");
+                    particlesMode.selected("Ветряно");
+                    particlesDensity.setValue(1.3F);
+                    particlesRadius.setValue(32F);
+                    windPower.setValue(1.75F);
+                    sky.selected("Облака");
+                    skyColor.setColor(0xFF7BC8FF);
+                    skyStrength.setValue(0.65F);
+                    skySpeed.setValue(1.6F);
+                    wetWorld.setValue(false);
+                    fog.setValue(true);
+                    fogColor.setColor(0xFFB5D8F5);
+                    fogRange.setValue(190F);
+                    atmoGlow.setValue(0.50F);
+                    saturation.setValue(1.12F);
+                    effects.selected("Лучи света", "Размытие скорости");
+                }
                 case "Сакура" -> {
                     time.selected("Рассвет");
                     weather.selected("Ясно");
@@ -393,6 +588,7 @@ public class Ambience extends ModuleStructure {
     @EventHandler
     public void onWorldRender(WorldRenderEvent event) {
         if (mc.world == null) return;
+        updateAndRenderWindParticles();
         int flags = 0;
         if (effects.isSelected("Размытие скорости")) flags |= 1;
         if (effects.isSelected("Низкое HP")) flags |= 2;
@@ -508,5 +704,19 @@ public class Ambience extends ModuleStructure {
         if (delta > DAY / 2) return delta - DAY;
         if (delta < -DAY / 2) return delta + DAY;
         return delta;
+    }
+
+    private static final class WindParticle {
+        boolean active;
+        boolean streak;
+        double x, y, z;
+        double vx, vy, vz;
+        double windFactor;
+        double swirl;
+        double flutterY;
+        float age, maxAge;
+        float size, aspect;
+        float angle, spin, phase;
+        int color, baseAlpha;
     }
 }
