@@ -69,7 +69,7 @@ public class AutoSell extends ModuleStructure {
     private final SelectSetting sellMode = new SelectSetting(
             "Режим продажи",
             "Какие предметы выставлять на аукцион"
-    ).value(MODE_ALL, MODE_HOTBAR, MODE_SPECIFIC).selected(MODE_HOTBAR);
+    ).value(MODE_ALL, MODE_HOTBAR, MODE_SPECIFIC).selected(MODE_ALL);
 
     private final MultiSelectSetting itemSelection = createItemSelection()
             .visible(() -> sellMode.isSelected(MODE_SPECIFIC));
@@ -192,6 +192,8 @@ public class AutoSell extends ModuleStructure {
     private final Random random = new Random();
 
     private RelistState relistState = RelistState.IDLE;
+    private final java.util.Set<Integer> clickedStorageSlots = new java.util.HashSet<>();
+    private boolean relistPending;
     private long stateEnteredMs;
     private long currentSellJitter;
     private long pauseSellUntilMs;
@@ -216,6 +218,8 @@ public class AutoSell extends ModuleStructure {
         guiTimer.reset();
         typer.cancel();
         relistState = RelistState.IDLE;
+        clickedStorageSlots.clear();
+        relistPending = false;
         pauseSellUntilMs = 0L;
         sneakTicks = 0;
         postSwapWaitTicks = 0;
@@ -245,6 +249,8 @@ public class AutoSell extends ModuleStructure {
             NotificationCenter.get().info("AutoSell: АХ полон, пауза " + (int) fullAhPauseSec.getValue() + "с", 2500L);
         } else if (msg.contains("слишком часто") || msg.contains("подождите") || msg.contains("cooldown")) {
             pauseSellUntilMs = Math.max(pauseSellUntilMs, System.currentTimeMillis() + 3000L);
+        } else if (msg.contains("истек") || msg.contains("не куплено") || msg.contains("возвращен") || msg.contains("хранилищ")) {
+            relistPending = true;
         }
     }
 
@@ -273,7 +279,7 @@ public class AutoSell extends ModuleStructure {
             return;
         }
 
-        if (autoRelist.isValue() && relistTimer.finished((long) (relistIntervalSec.getValue() * 1000L))) {
+        if (autoRelist.isValue() && (relistPending || relistTimer.finished((long) (relistIntervalSec.getValue() * 1000L)))) {
             startRelist();
             return;
         }
@@ -301,7 +307,7 @@ public class AutoSell extends ModuleStructure {
 
         int targetSlot = findNextSellSlot();
         if (targetSlot < 0) {
-            if (autoRelist.isValue() && relistOnEmpty.isValue() && relistTimer.finished(12000L)) {
+            if (autoRelist.isValue() && relistOnEmpty.isValue() && relistTimer.finished((long) (relistIntervalSec.getValue() * 1000L))) {
                 startRelist();
                 return;
             }
@@ -338,6 +344,8 @@ public class AutoSell extends ModuleStructure {
     private void startRelist() {
         if (mc.player == null || mc.player.networkHandler == null) return;
         relistTimer.reset();
+        relistPending = false;
+        clickedStorageSlots.clear();
         relistState = RelistState.WAIT_MAIN_GUI;
         stateEnteredMs = System.currentTimeMillis();
         relistClicksLeft = 18;
@@ -425,15 +433,14 @@ public class AutoSell extends ModuleStructure {
             int itemSlot = findExpiredItemSlot(handler, containerSlots, inStorage);
             if (itemSlot >= 0 && relistClicksLeft > 0) {
                 relistClicksLeft--;
+                clickedStorageSlots.add(itemSlot);
                 clickSlot(handler, itemSlot);
                 stateEnteredMs = now;
                 guiTimer.reset();
                 return true;
             }
 
-            if (mc.player != null) mc.player.closeHandledScreen();
-            relistState = RelistState.IDLE;
-            sellTimer.reset();
+            finishRelistSoon();
             return true;
         }
         return false;
@@ -442,6 +449,8 @@ public class AutoSell extends ModuleStructure {
     private void finishRelistSoon() {
         if (mc.player != null) mc.player.closeHandledScreen();
         relistState = RelistState.IDLE;
+        clickedStorageSlots.clear();
+        relistTimer.reset();
         sellTimer.reset();
     }
 
@@ -470,6 +479,7 @@ public class AutoSell extends ModuleStructure {
         // Верхние ряды (исключая нижнюю панель навигации)
         int limit = Math.max(0, containerSlots - 9);
         for (int i = 0; i < limit; i++) {
+            if (clickedStorageSlots.contains(i)) continue;
             ItemStack st = handler.slots.get(i).getStack();
             if (st.isEmpty()) continue;
             Item item = st.getItem();
