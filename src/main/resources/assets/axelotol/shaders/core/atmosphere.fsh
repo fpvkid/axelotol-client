@@ -202,6 +202,70 @@ vec3 deepSpace(vec3 d, vec3 base, float t) {
     return col;
 }
 
+vec3 blackHole(vec3 d, vec3 base, float t) {
+    vec3 dir = normalize(vec3(0.34, 0.50, 0.78));
+    vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), dir));
+    vec3 up = cross(dir, right);
+    vec3 col = deepSpace(d, base * 0.8 + vec3(0.15, 0.10, 0.25), t * 0.5);
+
+    float cosA = dot(d, dir);
+    if (cosA < -0.2) return col;
+    vec2 p = vec2(dot(d, right), dot(d, up)) / max(0.25, cosA + 0.35);
+
+    // Аккреционный диск с наклоном
+    vec2 dp = vec2(p.x * 0.92 + p.y * 0.38, (-p.x * 0.38 + p.y * 0.92) * 3.4);
+    float r = length(p);
+    float dr = length(dp);
+    float ang = atan(dp.y, dp.x) - t * 0.45 + 1.8 / (dr + 0.12);
+    float swirl = fbm(vec2(ang * 2.5, dr * 10.0 - t * 0.8));
+    float discMask = smoothstep(0.075, 0.115, dr) * exp(-max(0.0, dr - 0.10) * 6.2);
+    vec3 discCol = mix(base * 1.4 + vec3(0.3, 0.15, 0.05), vec3(1.0, 0.75, 0.35), clamp(swirl * 1.2, 0.0, 1.0));
+    col += discCol * discMask * (0.65 + 0.75 * swirl) * 1.65;
+
+    // Фотонное кольцо и гравитационная корона
+    float ring = exp(-abs(r - 0.105) * 42.0) * 1.4 + exp(-abs(r - 0.12) * 16.0) * 0.45;
+    col += mix(vec3(1.0, 0.82, 0.5), base * 1.5, 0.35) * ring;
+
+    // Горизонт событий (абсолютно чёрная тень внутри r < 0.095)
+    float shadow = smoothstep(0.092, 0.108, r);
+    col *= shadow;
+    return clamp(col, 0.0, 1.0);
+}
+
+vec3 endBeams(vec3 d, vec3 base, float t) {
+    vec3 col = mix(vec3(0.02, 0.01, 0.05), base * 0.22, smoothstep(-0.1, 0.7, d.y));
+    float az = atan(d.z, d.x);
+    float beam1 = pow(max(0.0, sin(az * 6.0 + t * 0.45) * 0.5 + 0.5), 6.0);
+    float beam2 = pow(max(0.0, sin(az * 11.0 - t * 0.65 + 1.7) * 0.5 + 0.5), 8.0);
+    float verticalFade = smoothstep(-0.05, 0.25, d.y) * smoothstep(0.95, 0.2, d.y);
+    float n = fbm(vec2(az * 3.0, d.y * 4.0 - t * 0.3));
+    vec3 beamCol = mix(base * 1.3 + vec3(0.25, 0.05, 0.5), vec3(0.45, 0.85, 1.0), beam2);
+    col += beamCol * (beam1 * 0.65 + beam2 * 0.85) * verticalFade * (0.6 + 0.6 * n);
+    col += stars(d, t * 0.2, 1.0) * 0.8;
+    return clamp(col, 0.0, 1.0);
+}
+
+vec3 starfall(vec3 d, vec3 base, float t) {
+    vec3 col = mix(vec3(0.01, 0.015, 0.04), base * 0.16, smoothstep(-0.1, 0.6, d.y));
+    col += stars(d, t * 0.25, 1.15);
+    if (d.y > -0.05) {
+        vec2 uv = vec2(atan(d.z, d.x) * 2.2, d.y * 3.5);
+        for (int i = 0; i < 4; i++) {
+            float fi = float(i);
+            float phase = fract(t * (0.28 + fi * 0.07) + fi * 0.31);
+            vec2 head = vec2(mod(fi * 3.7 + floor(t * (0.28 + fi * 0.07) + fi * 0.31) * 2.1, 13.0) - 6.5, 2.8 - phase * 3.2);
+            head.x += phase * 2.4;
+            vec2 delta = uv - head;
+            vec2 dir = normalize(vec2(-2.4, 3.2));
+            float along = dot(delta, dir);
+            float perp = length(delta - dir * clamp(along, 0.0, 0.55));
+            float meteor = exp(-perp * 55.0) * smoothstep(0.55, 0.0, along) * smoothstep(0.0, 0.15, phase) * smoothstep(1.0, 0.75, phase);
+            col += mix(vec3(0.8, 0.92, 1.0), base * 1.5, 0.35) * meteor * 1.8;
+        }
+    }
+    return clamp(col, 0.0, 1.0);
+}
+
 vec3 sampleSkyStyle(float style, vec3 d, vec3 base, float t) {
     if (style < 0.5) return aurora(d, base, t);
     if (style < 1.5) return galaxy(d, base, t);
@@ -210,7 +274,10 @@ vec3 sampleSkyStyle(float style, vec3 d, vec3 base, float t) {
     if (style < 4.5) return clouds(d, base, t);
     if (style < 5.5) return neonGrid(d, base, t);
     if (style < 6.5) return bloodMoon(d, base, t);
-    return deepSpace(d, base, t);
+    if (style < 7.5) return deepSpace(d, base, t);
+    if (style < 8.5) return blackHole(d, base, t);
+    if (style < 9.5) return endBeams(d, base, t);
+    return starfall(d, base, t);
 }
 
 #ifndef SKY_ONLY

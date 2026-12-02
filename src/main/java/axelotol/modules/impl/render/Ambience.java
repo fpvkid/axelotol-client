@@ -69,7 +69,7 @@ public class Ambience extends ModuleStructure {
             .visible(() -> !particlesMode.isSelected(OFF));
 
     SelectSetting sky = new SelectSetting("Небо", "Шейдер неба поверх мира")
-            .value(OFF, "Аврора", "Галактика", "Синтвейв", "Затмение", "Облака", "Неон-сетка", "Кровавая луна", "Космос")
+            .value(OFF, "Аврора", "Галактика", "Синтвейв", "Затмение", "Облака", "Неон-сетка", "Кровавая луна", "Космос", "Чёрная дыра", "Энд-лучи", "Звездопад")
             .selected(OFF);
 
     ColorSetting skyColor = new ColorSetting("Цвет", "Основной оттенок шейдера")
@@ -773,6 +773,9 @@ public class Ambience extends ModuleStructure {
             case "Неон-сетка" -> 5f;
             case "Кровавая луна" -> 6f;
             case "Космос" -> 7f;
+            case "Чёрная дыра" -> 8f;
+            case "Энд-лучи" -> 9f;
+            case "Звездопад" -> 10f;
             default -> 0f;
         };
     }

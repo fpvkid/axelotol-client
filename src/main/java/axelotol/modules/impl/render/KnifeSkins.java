@@ -21,6 +21,7 @@ import net.minecraft.client.render.command.OrderedRenderCommandQueue;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.item.ItemStack;
 import net.minecraft.registry.tag.ItemTags;
+import net.minecraft.sound.SoundEvent;
 import net.minecraft.util.Arm;
 import net.minecraft.util.Hand;
 import net.minecraft.util.Identifier;
@@ -91,6 +92,9 @@ public class KnifeSkins extends ModuleStructure {
     private final BooleanSetting playAnims = new BooleanSetting("Анимации CS2", "Анимации доставания, удара и осмотра")
             .setValue(true);
 
+    private final BooleanSetting sounds = new BooleanSetting("Звуки", "Оригинальные звуки доставания, удара и осмотра")
+            .setValue(true);
+
     private final BindSetting inspectKey = new BindSetting("Клавиша осмотра", "Клавиша для анимации осмотра ножа");
 
     private final ButtonSetting inspectBtn = new ButtonSetting("Осмотреть нож", "Запускает анимацию осмотра")
@@ -117,6 +121,9 @@ public class KnifeSkins extends ModuleStructure {
 
     private String activeAnim = "static_idle";
     private long animStartMs;
+    private int soundIndex;
+    private String soundAnimKey = "";
+    private long soundAnimStartMs;
     private float prevSwing;
     private int meleeVariant;
     private int lastHotbarSlot = -1;
@@ -129,7 +136,7 @@ public class KnifeSkins extends ModuleStructure {
                 Render2D.texture(slotTex, x + (w - sz) * 0.5f, y + (h - sz) * 0.5f, sz, sz, UiTheme.sheen(a));
             });
         }
-        settings(knife, onlySwords, playAnims, inspectKey, inspectBtn, scale, posX, posY, posZ);
+        settings(knife, onlySwords, playAnims, sounds, inspectKey, inspectBtn, scale, posX, posY, posZ);
     }
 
     private static String[] buildKnifeOptions() {
@@ -194,11 +201,13 @@ public class KnifeSkins extends ModuleStructure {
         if (playAnims.isValue()) {
             if (!"static_idle".equals(activeAnim) && !"idle".equals(activeAnim) && model.hasAnimation(activeAnim)) {
                 float speed = activeAnim.startsWith("melee_") ? 1.85f : 1.0f;
-                float elapsed = ((now - animStartMs) / 1000.0f) * speed;
+                float rawElapsed = (now - animStartMs) / 1000.0f;
+                float elapsed = rawElapsed * speed;
                 float len = model.getAnimationLength(activeAnim);
                 if (elapsed < len) {
                     animToPlay = activeAnim;
                     animTimeSec = elapsed;
+                    playAnimSounds(model, activeAnim, animStartMs, rawElapsed);
                 } else {
                     activeAnim = model.hasAnimation("static_idle") ? "static_idle" : "idle";
                 }
@@ -232,6 +241,24 @@ public class KnifeSkins extends ModuleStructure {
             model.render(local, consumer, light, finalAnim, finalTime, SKIP_HAND_BONES);
         });
         matrices.pop();
+    }
+
+    private void playAnimSounds(EvoGeoModel model, String animName, long startMs, float elapsedSec) {
+        if (!sounds.isValue() || mc == null) return;
+        if (startMs != soundAnimStartMs || !animName.equals(soundAnimKey)) {
+            soundAnimStartMs = startMs;
+            soundAnimKey = animName;
+            soundIndex = 0;
+        }
+        var triggers = model.getSoundEffects(animName);
+        while (soundIndex < triggers.size() && elapsedSec >= triggers.get(soundIndex).timeSec()) {
+            String effect = triggers.get(soundIndex).effect();
+            soundIndex++;
+            if (effect != null && !effect.isEmpty()) {
+                axelotol.util.sounds.SoundManager.playSound(
+                        SoundEvent.of(Identifier.of("axelotol", effect)), 0.75f, 1.0f);
+            }
+        }
     }
 
     public String getSelectedKnifeName() {

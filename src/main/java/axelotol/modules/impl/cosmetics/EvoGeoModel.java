@@ -49,6 +49,11 @@ public final class EvoGeoModel {
         return a != null ? a.length : 1.0f;
     }
 
+    public List<SoundTrigger> getSoundEffects(String name) {
+        Animation a = animations.get(name);
+        return a != null ? a.soundEffects : List.of();
+    }
+
     public String getFirstAnimationName() {
         return animations.isEmpty() ? null : animations.keySet().iterator().next();
     }
@@ -163,6 +168,22 @@ public final class EvoGeoModel {
                         ba.scale = parseTrack(bObj.get("scale"));
                         anim.bones.put(bEntry.getKey(), ba);
                     }
+                }
+                JsonObject se = aObj.getAsJsonObject("sound_effects");
+                if (se != null) {
+                    for (Map.Entry<String, JsonElement> sEntry : se.entrySet()) {
+                        try {
+                            float tSec = Float.parseFloat(sEntry.getKey());
+                            if (sEntry.getValue().isJsonObject()) {
+                                JsonObject sObj = sEntry.getValue().getAsJsonObject();
+                                if (sObj.has("effect")) {
+                                    anim.soundEffects.add(new SoundTrigger(tSec, sObj.get("effect").getAsString()));
+                                }
+                            }
+                        } catch (NumberFormatException ignored) {
+                        }
+                    }
+                    anim.soundEffects.sort((a, b) -> Float.compare(a.timeSec(), b.timeSec()));
                 }
                 animations.put(entry.getKey(), anim);
             }
@@ -449,9 +470,12 @@ public final class EvoGeoModel {
         float[] quads;
     }
 
+    public record SoundTrigger(float timeSec, String effect) {}
+
     private static final class Animation {
         final float length;
         final Map<String, BoneAnim> bones = new HashMap<>();
+        final List<SoundTrigger> soundEffects = new ArrayList<>();
 
         Animation(float length) {
             this.length = Math.max(0.01f, length);
