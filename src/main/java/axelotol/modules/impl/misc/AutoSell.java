@@ -69,7 +69,7 @@ public class AutoSell extends ModuleStructure {
     private final SelectSetting sellMode = new SelectSetting(
             "Режим продажи",
             "Какие предметы выставлять на аукцион"
-    ).value(MODE_ALL, MODE_HOTBAR, MODE_SPECIFIC).selected(MODE_ALL);
+    ).value(MODE_ALL, MODE_HOTBAR, MODE_SPECIFIC).selected(MODE_HOTBAR);
 
     private final MultiSelectSetting itemSelection = createItemSelection()
             .visible(() -> sellMode.isSelected(MODE_SPECIFIC));
@@ -92,7 +92,7 @@ public class AutoSell extends ModuleStructure {
     private final SliderSettings sellDelayMs = new SliderSettings(
             "Задержка продажи (мс)",
             "Пауза между выставлением предметов"
-    ).range(400, 15000).setValue(2200);
+    ).range(400, 15000).setValue(3200);
 
     private final SliderSettings fullAhPauseSec = new SliderSettings(
             "Пауза полного АХ (с)",
@@ -130,7 +130,7 @@ public class AutoSell extends ModuleStructure {
     private final SliderSettings guiClickDelayMs = new SliderSettings(
             "Задержка в GUI (мс)",
             "Пауза между кликами внутри меню аукциона"
-    ).range(150, 1500).setValue(350).visible(autoRelist::isValue);
+    ).range(200, 1500).setValue(550).visible(autoRelist::isValue);
 
     private final BooleanSetting relistOnEmpty = new BooleanSetting(
             "Проверять /ah если пусто",
@@ -152,12 +152,12 @@ public class AutoSell extends ModuleStructure {
     private final SliderSettings jitterMs = new SliderSettings(
             "Разброс (мс)",
             "Случайное добавление к задержке для имитации человека"
-    ).range(0, 1500).setValue(350);
+    ).range(0, 2500).setValue(1100);
 
     private final BooleanSetting antiAfk = new BooleanSetting(
             "Анти-АФК",
             "Лёгкие движения и повороты, чтобы не кикнуло за АФК"
-    ).setValue(true);
+    ).setValue(false);
 
     private final SliderSettings antiAfkInterval = new SliderSettings(
             "Интервал Анти-АФК (с)",
@@ -196,6 +196,7 @@ public class AutoSell extends ModuleStructure {
     private int collectedInRelist;
     private long stateEnteredMs;
     private long currentSellJitter;
+    private long currentGuiJitter;
     private long pauseSellUntilMs;
     private int afkStep;
     private int sneakTicks;
@@ -339,7 +340,13 @@ public class AutoSell extends ModuleStructure {
                     SlotActionType.SWAP,
                     mc.player
             );
-            postSwapWaitTicks = 2;
+            postSwapWaitTicks = 8 + random.nextInt(9);
+            return;
+        }
+
+        if (mc.player.getInventory().getSelectedSlot() != hotbarSlot) {
+            mc.player.getInventory().setSelectedSlot(hotbarSlot);
+            postSwapWaitTicks = 6 + random.nextInt(7);
             return;
         }
 
@@ -381,7 +388,7 @@ public class AutoSell extends ModuleStructure {
             return true;
         }
 
-        if (!guiTimer.finished((long) guiClickDelayMs.getValue())) {
+        if (!guiTimer.finished((long) guiClickDelayMs.getValue() + currentGuiJitter)) {
             return true;
         }
 
@@ -475,6 +482,7 @@ public class AutoSell extends ModuleStructure {
     private void clickSlot(ScreenHandler handler, int slotIndex) {
         if (mc.interactionManager == null || mc.player == null) return;
         mc.interactionManager.clickSlot(handler.syncId, slotIndex, 0, SlotActionType.PICKUP, mc.player);
+        rollJitter();
     }
 
     private int findSlotByKeywords(ScreenHandler handler, int from, int to, String[] keywords) {
@@ -590,6 +598,7 @@ public class AutoSell extends ModuleStructure {
     private void rollJitter() {
         int j = (int) jitterMs.getValue();
         currentSellJitter = j > 0 ? random.nextInt(j + 1) : 0L;
+        currentGuiJitter = 120L + random.nextInt(280);
     }
 
     private static int toPlayerScreenSlot(int invSlot) {
