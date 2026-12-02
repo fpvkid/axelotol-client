@@ -38,11 +38,12 @@ public class AtmosphereRenderer {
     }
 
     public void render(int tint, float strength, float blur, float shaderStyle, float presetStyle, float speed, int effectFlags) {
-        render(tint, strength, blur, shaderStyle, presetStyle, speed, effectFlags, 0f, 0f, false, 0f, 0xFF88CCFF, 1.0f);
+        render(tint, strength, blur, shaderStyle, presetStyle, speed, effectFlags, 0f, 0f, false, 0f, 0xFF88CCFF, 1.0f, 0f);
     }
 
     public void render(int tint, float strength, float blur, float shaderStyle, float presetStyle, float speed, int effectFlags,
-                       float wetIntensity, float wetPuddles, boolean wetRipples, float atmoGlow, int wetTint, float saturation) {
+                       float wetIntensity, float wetPuddles, boolean wetRipples, float atmoGlow, int wetTint, float saturation,
+                       float bloomIntensity) {
         var submersion = client.gameRenderer.getCamera().getSubmersionType();
         if (submersion == net.minecraft.block.enums.CameraSubmersionType.WATER
                 || submersion == net.minecraft.block.enums.CameraSubmersionType.LAVA
@@ -79,7 +80,7 @@ public class AtmosphereRenderer {
             activeFlags &= ~2;
         }
         boolean hasSky = shaderStyle >= 0f && strength > 0f;
-        boolean hasPost = activeFlags != 0 || atmoGlow > 0.01f || Math.abs(saturation - 1.0f) > 0.01f;
+        boolean hasPost = activeFlags != 0 || atmoGlow > 0.01f || Math.abs(saturation - 1.0f) > 0.01f || bloomIntensity > 0.01f;
         if (!hasSky && !hasPost) return;
 
         Framebuffer framebuffer = client.getFramebuffer();
@@ -136,7 +137,8 @@ public class AtmosphereRenderer {
                 saturation,
                 camX,
                 camY,
-                camZ
+                camZ,
+                bloomIntensity
         );
     }
 

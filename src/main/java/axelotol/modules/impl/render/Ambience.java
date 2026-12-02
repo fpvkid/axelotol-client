@@ -11,6 +11,7 @@ import axelotol.modules.module.ModuleStructure;
 import axelotol.modules.module.category.ModuleCategory;
 import axelotol.modules.module.setting.implement.BooleanSetting;
 import axelotol.modules.module.setting.implement.ColorSetting;
+import axelotol.modules.module.setting.implement.GroupSetting;
 import axelotol.modules.module.setting.implement.MultiSelectSetting;
 import axelotol.modules.module.setting.implement.SelectSetting;
 import axelotol.modules.module.setting.implement.SliderSettings;
@@ -115,6 +116,10 @@ public class Ambience extends ModuleStructure {
             .setValue(160)
             .visible(() -> fog.isValue());
 
+    SliderSettings bloom = new SliderSettings("Блум", "Мягкое HDR-свечение света, неба и частиц")
+            .range(0.0F, 1.5F)
+            .setValue(0.35F);
+
     SliderSettings atmoGlow = new SliderSettings("Атмосферный свет", "Мягкое свечение горизонта и атмосферы")
             .range(0.0F, 1.0F)
             .setValue(0.30F);
@@ -124,7 +129,12 @@ public class Ambience extends ModuleStructure {
             .setValue(1.05F);
 
     MultiSelectSetting effects = new MultiSelectSetting("Эффекты", "Не-ванильные GPU пост-эффекты экрана")
-            .value("Размытие скорости", "Низкое HP", "Свечение", "Виньетка", "Хроматика", "VHS / Ретро", "Лучи света", "Зернистость");
+            .value("Размытие скорости", "Низкое HP", "Виньетка", "Хроматика", "VHS / Ретро", "Лучи света", "Зернистость");
+
+    final GroupSetting worldGroup = new GroupSetting("Мир и Небо", "Время, погода и шейдер неба").setValue(true);
+    final GroupSetting windGroup = new GroupSetting("Осадки и Ветер", "Метель, сакура, листья и песчаная буря").setValue(false);
+    final GroupSetting wetFogGroup = new GroupSetting("WetWorld и Туман", "Мокрые лужи, отражения и туман").setValue(false);
+    final GroupSetting fxGroup = new GroupSetting("Блум и Эффекты", "HDR Блум, свет и фильтры экрана").setValue(true);
 
     final Random random = new Random();
     final WindParticle[] windPool = new WindParticle[MAX_WIND_PARTICLES];
@@ -142,16 +152,11 @@ public class Ambience extends ModuleStructure {
             windPool[i] = new WindParticle();
         }
         preset.onChange(() -> applyPreset(preset.getSelected()));
-        settings(
-                preset,
-                time, weather,
-                particlesMode, particlesDensity, particlesRadius, windPower,
-                sky, skyColor, skyStrength, skySpeed,
-                wetWorld, wetIntensity, wetPuddles, wetRipples, wetTint,
-                fog, fogColor, fogRange,
-                atmoGlow, saturation,
-                effects
-        );
+        worldGroup.settings(time, weather, sky, skyColor, skyStrength, skySpeed);
+        windGroup.settings(particlesMode, particlesDensity, particlesRadius, windPower);
+        wetFogGroup.settings(wetWorld, wetIntensity, wetPuddles, wetRipples, wetTint, fog, fogColor, fogRange);
+        fxGroup.settings(bloom, atmoGlow, saturation, effects);
+        settings(preset, worldGroup, windGroup, wetFogGroup, fxGroup);
     }
 
     @Override
@@ -526,7 +531,8 @@ public class Ambience extends ModuleStructure {
                     fogRange.setValue(120F);
                     atmoGlow.setValue(0.55F);
                     saturation.setValue(1.18F);
-                    effects.selected("Свечение", "Виньетка", "Зернистость");
+                    bloom.setValue(0.65F);
+                    effects.selected("Виньетка", "Зернистость");
                 }
                 case "Глубокий космос" -> {
                     time.selected("Полночь");
@@ -542,7 +548,8 @@ public class Ambience extends ModuleStructure {
                     fogRange.setValue(190F);
                     atmoGlow.setValue(0.50F);
                     saturation.setValue(1.22F);
-                    effects.selected("Свечение", "Лучи света");
+                    bloom.setValue(0.75F);
+                    effects.selected("Лучи света");
                 }
                 case "Ретро VHS" -> {
                     time.selected("Закат");
@@ -576,7 +583,8 @@ public class Ambience extends ModuleStructure {
                     fogRange.setValue(140F);
                     atmoGlow.setValue(0.55F);
                     saturation.setValue(1.16F);
-                    effects.selected("Свечение", "Лучи света");
+                    bloom.setValue(0.65F);
+                    effects.selected("Лучи света");
                 }
             }
             animatedTime = targetTime();
@@ -592,7 +600,7 @@ public class Ambience extends ModuleStructure {
         int flags = 0;
         if (effects.isSelected("Размытие скорости")) flags |= 1;
         if (effects.isSelected("Низкое HP")) flags |= 2;
-        if (effects.isSelected("Свечение")) flags |= 4;
+        if (bloom.getValue() > 0.01f) flags |= 4;
         if (wetWorld.isValue()) flags |= 8;
         if (effects.isSelected("Виньетка")) flags |= 16;
         if (effects.isSelected("Хроматика")) flags |= 32;
@@ -600,7 +608,7 @@ public class Ambience extends ModuleStructure {
         if (effects.isSelected("Лучи света")) flags |= 128;
         if (effects.isSelected("Зернистость")) flags |= 256;
         boolean skyOn = skyOn();
-        boolean hasAtmo = atmoGlow.getValue() > 0.01f || Math.abs(saturation.getValue() - 1.0f) > 0.01f;
+        boolean hasAtmo = atmoGlow.getValue() > 0.01f || Math.abs(saturation.getValue() - 1.0f) > 0.01f || bloom.getValue() > 0.01f;
         if (!skyOn && flags == 0 && !hasAtmo) return;
         AtmosphereRenderer.getInstance().render(
                 skyColor.getColorNoAlpha(),
@@ -615,7 +623,8 @@ public class Ambience extends ModuleStructure {
                 wetRipples.isValue(),
                 atmoGlow.getValue(),
                 wetTint.getColorNoAlpha(),
-                saturation.getValue()
+                saturation.getValue(),
+                bloom.getValue()
         );
     }
 

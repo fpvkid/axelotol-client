@@ -286,9 +286,13 @@ void main() {
             color.b = mix(color.b, texture(SceneSampler, clamp(texCoord - shift, vec2(0.0), vec2(1.0))).b, 1.0 - isSky * 0.6);
         }
     }
-    if (flagOn(flags, 4.0)) {
-        vec3 b = sampleBlur(texCoord, 2.5);
-        color += b * smoothstep(0.70, 0.94, dot(b, vec3(0.2126, 0.7152, 0.0722))) * 0.38;
+    if (uCamPos.w > 0.01 || flagOn(flags, 4.0)) {
+        float bloomPower = max(uCamPos.w, flagOn(flags, 4.0) ? 0.38 : 0.0);
+        vec3 b1 = sampleBlur(texCoord, 2.2);
+        vec3 b2 = sampleBlur(texCoord, 5.2);
+        vec3 b = b1 * 0.6 + b2 * 0.4;
+        float luma = dot(b, vec3(0.2126, 0.7152, 0.0722));
+        color += b * smoothstep(0.60, 0.95, luma) * bloomPower;
     }
 
     if (flagOn(flags, 8.0) && wetData.x > 0.01 && isSky < 0.5) {

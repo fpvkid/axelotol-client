@@ -65,19 +65,20 @@ public class AtmospherePipeline {
                        org.joml.Vector3f forward, org.joml.Vector3f right, org.joml.Vector3f up, float fov,
                        float playerSpeed, float playerHealth, float effectsOn,
                        float wetIntensity, float wetPuddles, float wetRipples, float atmoGlow,
-                       int wetTint, float saturation, float camX, float camY, float camZ) {
+                       int wetTint, float saturation, float camX, float camY, float camZ, float bloomIntensity) {
         ensureInitialized();
         prepare(width, height, time, blur, tint, strength, shaderStyle, presetStyle, speed, forward, right, up, fov,
                 playerSpeed, playerHealth, effectsOn, wetIntensity, wetPuddles, wetRipples, atmoGlow, wetTint, saturation,
-                camX, camY, camZ);
+                camX, camY, camZ, bloomIntensity);
         CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
         GpuBufferSlice uniformBuffer = uniformRing.write(dataBuffer);
         GpuSampler linear = RenderSystem.getSamplerCache().get(FilterMode.LINEAR);
         GpuSampler nearest = RenderSystem.getSamplerCache().get(FilterMode.NEAREST);
 
+        boolean needScene = effectsOn != 0f || atmoGlow > 0.01f || Math.abs(saturation - 1f) > 0.01f || bloomIntensity > 0.01f;
         try (RenderPass pass = encoder.createRenderPass(() -> "axelotol:atmosphere", target, OptionalInt.empty())) {
-            pass.setPipeline(effectsOn == 0f && atmoGlow <= 0.01f && Math.abs(saturation - 1f) <= 0.01f ? SKY_PIPELINE : PIPELINE);
-            if (effectsOn != 0f || atmoGlow > 0.01f || Math.abs(saturation - 1f) > 0.01f) pass.bindTexture("SceneSampler", scene, linear);
+            pass.setPipeline(needScene ? PIPELINE : SKY_PIPELINE);
+            if (needScene) pass.bindTexture("SceneSampler", scene, linear);
             pass.bindTexture("DepthSampler", depth, nearest);
             pass.setUniform("AtmosphereData", uniformBuffer);
             pass.draw(0, 6);
@@ -95,7 +96,7 @@ public class AtmospherePipeline {
                          org.joml.Vector3f forward, org.joml.Vector3f right, org.joml.Vector3f up, float fov,
                          float playerSpeed, float playerHealth, float effectsOn,
                          float wetIntensity, float wetPuddles, float wetRipples, float atmoGlow,
-                         int wetTint, float saturation, float camX, float camY, float camZ) {
+                         int wetTint, float saturation, float camX, float camY, float camZ, float bloomIntensity) {
         dataBuffer.clear();
         dataBuffer.putFloat(width).putFloat(height).putFloat(time).putFloat(blur);
         dataBuffer.putFloat((tint >> 16 & 255) / 255.0F);
@@ -111,7 +112,7 @@ public class AtmospherePipeline {
         dataBuffer.putFloat((wetTint >> 8 & 255) / 255.0F);
         dataBuffer.putFloat((wetTint & 255) / 255.0F);
         dataBuffer.putFloat(saturation);
-        dataBuffer.putFloat(camX).putFloat(camY).putFloat(camZ).putFloat(0f);
+        dataBuffer.putFloat(camX).putFloat(camY).putFloat(camZ).putFloat(bloomIntensity);
         dataBuffer.flip();
     }
 
