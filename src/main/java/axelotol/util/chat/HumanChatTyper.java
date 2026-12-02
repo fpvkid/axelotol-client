@@ -94,26 +94,26 @@ public final class HumanChatTyper {
 
     private long nextOpenChatDelayMs() {
         return switch (speedPreset) {
-            case "Медленно" -> 120L + random.nextInt(95);
-            case "Быстро" -> 55L + random.nextInt(45);
-            default -> 85L + random.nextInt(65);
+            case "Медленно" -> 320L + random.nextInt(220);
+            case "Быстро" -> 130L + random.nextInt(90);
+            default -> 220L + random.nextInt(150);
         };
     }
 
     private long nextCharDelayMs(char ch) {
-        long spaceExtra = ch == ' ' ? (45L + random.nextInt(80)) : 0L;
+        long spaceExtra = ch == ' ' ? (120L + random.nextInt(140)) : (ch == '/' ? (90L + random.nextInt(90)) : 0L);
         return spaceExtra + switch (speedPreset) {
-            case "Медленно" -> 95L + random.nextInt(110);
-            case "Быстро" -> 35L + random.nextInt(55);
-            default -> 60L + random.nextInt(80);
+            case "Медленно" -> 240L + random.nextInt(220);
+            case "Быстро" -> 95L + random.nextInt(85);
+            default -> 155L + random.nextInt(145);
         };
     }
 
     private long nextEnterDelayMs() {
         return switch (speedPreset) {
-            case "Медленно" -> 140L + random.nextInt(120);
-            case "Быстро" -> 60L + random.nextInt(60);
-            default -> 95L + random.nextInt(90);
+            case "Медленно" -> 350L + random.nextInt(250);
+            case "Быстро" -> 150L + random.nextInt(120);
+            default -> 240L + random.nextInt(180);
         };
     }
 }
