@@ -376,6 +376,32 @@ void main() {
     float tightHalo = smoothstep(0.06, 0.78, blurMid.a) * 0.46;
     float wideHalo = pow(clamp(blurWide.a, 0.0, 1.0), 1.55) * 0.58;
     float aura = (tightHalo + wideHalo) * outside * glowAmt * (0.45 + 0.55 * opacity);
+    if (style > 7.5) {
+        // HandSmoke (EvoVis contour FBM flame/smoke along hand & knife edges)
+        float aspect = resTime.x / max(resTime.y, 1.0);
+        vec2 p = vec2(texCoord.x * aspect, texCoord.y) * 3.2;
+        vec2 drift = vec2(time * 0.42, -time * 1.15);
+        vec2 warp = vec2(
+            fbm(p * 0.9 + drift * 0.8 + vec2(1.7, 4.3)),
+            fbm(p * 0.9 + drift * 1.1 + vec2(6.2, 2.1))
+        );
+        float smokeNoise = fbm(p * 1.35 + warp * 1.65 + vec2(0.0, -time * 1.35));
+        float ridge = 1.0 - abs(fbm(p * 2.1 + warp * 1.2 - vec2(time * 0.3, time * 1.6)) * 2.0 - 1.0);
+        float flameField = clamp(smokeNoise * 0.65 + ridge * ridge * 0.55, 0.0, 1.35);
+
+        float edge = clamp(abs(mC - handMask) * 3.2 + smoothstep(0.02, 0.85, blurMid.a) * 0.55, 0.0, 1.0);
+        float outer = pow(clamp(blurWide.a, 0.0, 1.0), 1.05) * 1.05;
+        float glowMask = edge * 0.6 + outer;
+        if (fxParams.x > 0.5) {
+            float trailMask = dot(texture(TrailSampler, texCoord).rg, vec2(1.0, 1.0 / 255.0)) * 1.8;
+            glowMask = max(glowMask, trailMask * 0.45);
+        }
+        float smokeAura = glowMask * outside * (0.35 + flameField * 0.95) * glowAmt;
+        vec3 coreTint = mix(tint, vec3(1.0, 0.96, 0.98), clamp(flameField * 0.45, 0.0, 0.65));
+        vec3 original = texture(HandSampler, texCoord).rgb;
+        fragColor = vec4(clamp(blendScreen(original, coreTint * smokeAura), 0.0, 1.0), 1.0);
+        return;
+    }
     if (style > 6.5) {
         float inner = smoothstep(0.02, 0.9, blurMid.a) * 0.55;
         float outer = pow(clamp(blurWide.a, 0.0, 1.0), 1.15) * 0.95;
