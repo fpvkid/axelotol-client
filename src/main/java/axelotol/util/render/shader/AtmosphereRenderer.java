@@ -104,6 +104,10 @@ public class AtmosphereRenderer {
         float fov = projectionScale > 0.001F
                 ? 2.0F * (float) Math.atan(1.0F / projectionScale)
                 : (float) Math.toRadians(client.options.getFov().getValue());
+        net.minecraft.util.math.Vec3d camPos = client.gameRenderer.getCamera().getCameraPos();
+        float camX = (float) (camPos.x - Math.floor(camPos.x / 500.0) * 500.0);
+        float camY = (float) (camPos.y - Math.floor(camPos.y / 500.0) * 500.0);
+        float camZ = (float) (camPos.z - Math.floor(camPos.z / 500.0) * 500.0);
         pipeline.render(
                 framebuffer.getColorAttachmentView(),
                 sceneView,
@@ -129,7 +133,10 @@ public class AtmosphereRenderer {
                 wetRipples ? 1.0f : 0.0f,
                 atmoGlow,
                 wetTint,
-                saturation
+                saturation,
+                camX,
+                camY,
+                camZ
         );
     }
 

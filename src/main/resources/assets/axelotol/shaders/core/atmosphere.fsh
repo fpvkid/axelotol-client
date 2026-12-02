@@ -20,6 +20,7 @@ layout(std140) uniform AtmosphereData {
     vec4 uUp;
     vec4 wetData; // x = wetIntensity, y = wetPuddles, z = wetRipples, w = atmoGlow
     vec4 wetTint; // rgb = wet reflection tint, a = saturation
+    vec4 uCamPos; // xyz = wrapped world camera pos
 };
 
 float hash31(vec3 p) {
@@ -258,8 +259,9 @@ void main() {
             float upMask = smoothstep(0.55, 0.88, abs(nrm.y));
             float distFade = 1.0 - smoothstep(42.0, 96.0, linearDist);
             if (upMask > 0.01 && distFade > 0.01) {
+                vec2 worldXZ = relPos.xz + uCamPos.xz;
                 float pScale = 0.28;
-                float pNoise = fbm3(vec3(relPos.xz * pScale, 1.7));
+                float pNoise = fbm3(vec3(worldXZ * pScale, 1.7));
                 float puddle = smoothstep(0.68 - wetData.y * 0.38, 0.82 - wetData.y * 0.25, pNoise);
                 float wet = clamp(wetData.x, 0.0, 1.0) * upMask * distFade;
 
@@ -269,8 +271,8 @@ void main() {
                 // Animated rain ripples inside puddles
                 float ripple = 0.0;
                 if (wetData.z > 0.5 && puddle > 0.15) {
-                    vec2 cell = floor(relPos.xz * 1.4);
-                    vec2 fuv = fract(relPos.xz * 1.4) - 0.5;
+                    vec2 cell = floor(worldXZ * 1.4);
+                    vec2 fuv = fract(worldXZ * 1.4) - 0.5;
                     float h = hash21(cell);
                     float phase = fract(resolution.z * (0.55 + h * 0.35) + h * 17.0);
                     float rad = length(fuv) - phase * 0.48;
