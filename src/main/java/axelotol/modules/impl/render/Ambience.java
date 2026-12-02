@@ -21,6 +21,7 @@ import axelotol.util.render.Render3D;
 import axelotol.util.render.shader.AtmosphereRenderer;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.Heightmap;
 
 import java.time.LocalTime;
 import java.util.Random;
@@ -31,7 +32,9 @@ public class Ambience extends ModuleStructure {
     private static final String OFF = "Выкл";
     private static final double DAY = 24000.0;
     private static final double SMOOTHING = 0.16;
-    private static final int MAX_WIND_PARTICLES = 900;
+    private static final int MAX_WIND_PARTICLES = 1800;
+    private static final int MAX_RAIN_DROPS = 320;
+    private static final int MAX_SPLASHES = 72;
 
     SelectSetting preset = new SelectSetting("Атмосфера", "Готовые пресеты времени, погоды, неба, осадков и WetWorld")
             .value("Своя", "Дюна", "Метель", "Ветряно", "Сакура", "Ночной неон", "Золотой закат", "Кибер-дождь", "Затмение",
@@ -138,7 +141,11 @@ public class Ambience extends ModuleStructure {
 
     final Random random = new Random();
     final WindParticle[] windPool = new WindParticle[MAX_WIND_PARTICLES];
+    final RainDrop[] rainPool = new RainDrop[MAX_RAIN_DROPS];
+    final RainSplash[] splashPool = new RainSplash[MAX_SPLASHES];
+    int splashCursor;
     long lastParticleNs;
+    long lastRainNs;
     double animatedTime = 13000.0;
     boolean applyingPreset;
 
@@ -150,6 +157,12 @@ public class Ambience extends ModuleStructure {
         super();
         for (int i = 0; i < MAX_WIND_PARTICLES; i++) {
             windPool[i] = new WindParticle();
+        }
+        for (int i = 0; i < MAX_RAIN_DROPS; i++) {
+            rainPool[i] = new RainDrop();
+        }
+        for (int i = 0; i < MAX_SPLASHES; i++) {
+            splashPool[i] = new RainSplash();
         }
         preset.onChange(() -> applyPreset(preset.getSelected()));
         worldGroup.settings(time, weather, sky, skyColor, skyStrength, skySpeed);
@@ -191,7 +204,83 @@ public class Ambience extends ModuleStructure {
         for (WindParticle p : windPool) {
             p.active = false;
         }
+        for (RainDrop r : rainPool) {
+            r.active = false;
+        }
+        for (RainSplash s : splashPool) {
+            s.active = false;
+        }
         lastParticleNs = 0L;
+        lastRainNs = 0L;
+    }
+
+    private void updateAndRenderCustomRain() {
+        if (mc.world == null || mc.player == null) return;
+        boolean isRain = weather.isSelected("Дождь") || weather.isSelected("Гроза");
+        if (!isRain) {
+            lastRainNs = 0L;
+            return;
+        }
+        boolean thunder = weather.isSelected("Гроза");
+        long nowNs = System.nanoTime();
+        float dt = lastRainNs == 0L ? 0.016f : MathHelper.clamp((nowNs - lastRainNs) / 1_000_000_000.0f, 0.001f, 0.05f);
+        lastRainNs = nowNs;
+
+        double px = mc.player.getX();
+        double py = mc.player.getY();
+        double pz = mc.player.getZ();
+        int count = thunder ? MAX_RAIN_DROPS : 220;
+        double windX = thunder ? 4.2 : 1.6;
+        double windZ = thunder ? 2.4 : 0.9;
+        double fallSpeed = thunder ? 26.0 : 21.0;
+        int rainColor = thunder ? 0xFFB8DCFF : 0xFFAAD4FF;
+
+        for (int i = 0; i < count; i++) {
+            RainDrop d = rainPool[i];
+            if (!d.active || d.y <= d.groundY || Math.abs(d.x - px) > 26 || Math.abs(d.z - pz) > 26) {
+                if (d.active && d.y <= d.groundY) {
+                    RainSplash sp = splashPool[splashCursor++ % MAX_SPLASHES];
+                    sp.active = true;
+                    sp.x = d.x;
+                    sp.y = d.groundY + 0.03;
+                    sp.z = d.z;
+                    sp.age = 0f;
+                    sp.maxAge = 0.28f + random.nextFloat() * 0.16f;
+                }
+                d.active = true;
+                d.x = px + (random.nextDouble() - 0.5) * 44.0 - windX * 0.4;
+                d.z = pz + (random.nextDouble() - 0.5) * 44.0 - windZ * 0.4;
+                d.y = py + 2.0 + random.nextDouble() * 18.0;
+                int topY = mc.world.getTopY(Heightmap.Type.MOTION_BLOCKING, MathHelper.floor(d.x), MathHelper.floor(d.z));
+                d.groundY = Math.max(py - 8.0, topY);
+            }
+
+            d.x += windX * dt;
+            d.z += windZ * dt;
+            d.y -= fallSpeed * dt;
+
+            if (d.y > d.groundY) {
+                double tailX = d.x - windX * 0.035;
+                double tailY = d.y + fallSpeed * 0.035;
+                double tailZ = d.z - windZ * 0.035;
+                Render3D.drawLine(d.x, d.y, d.z, tailX, tailY, tailZ,
+                        ColorUtil.withAlpha(rainColor, 165), ColorUtil.withAlpha(rainColor, 35), 1.35f, true);
+            }
+        }
+
+        for (int i = 0; i < MAX_SPLASHES; i++) {
+            RainSplash sp = splashPool[i];
+            if (!sp.active) continue;
+            sp.age += dt;
+            if (sp.age >= sp.maxAge) {
+                sp.active = false;
+                continue;
+            }
+            float p = sp.age / sp.maxAge;
+            int a = Math.max(0, Math.min(255, Math.round((1.0f - p) * 170f)));
+            double r = 0.06 + p * 0.34;
+            Render3D.drawCircle(sp.x, sp.y, sp.z, r, 10, ColorUtil.withAlpha(0xFFD6EEFF, a), true);
+        }
     }
 
     private void updateAndRenderWindParticles() {
@@ -211,7 +300,7 @@ public class Ambience extends ModuleStructure {
         double windVx = (4.8 * wind * gust) * (Math.cos(timeSec * 0.15) * 0.35 + 0.75);
         double windVz = (2.6 * wind * gust) * (Math.sin(timeSec * 0.18) * 0.45 + 0.65);
 
-        int activeLimit = Math.min(MAX_WIND_PARTICLES, Math.max(40, Math.round(220 * particlesDensity.getValue())));
+        int activeLimit = Math.min(MAX_WIND_PARTICLES, Math.max(60, Math.round(400 * particlesDensity.getValue())));
         double radius = particlesRadius.getValue();
         double px = mc.player.getX();
         double py = mc.player.getY();
@@ -430,9 +519,11 @@ public class Ambience extends ModuleStructure {
                 }
                 case "Метель" -> {
                     time.selected("Полночь");
-                    weather.selected("Дождь");
+                    weather.selected("Ясно");
                     particlesMode.selected("Метель");
-                    particlesDensity.setValue(1.4F);
+                    particlesDensity.setValue(3.5F);
+                    particlesRadius.setValue(32F);
+                    windPower.setValue(2.1F);
                     sky.selected("Аврора");
                     skyColor.setColor(0xFF9AD8FF);
                     skyStrength.setValue(0.75F);
@@ -596,6 +687,7 @@ public class Ambience extends ModuleStructure {
     @EventHandler
     public void onWorldRender(WorldRenderEvent event) {
         if (mc.world == null) return;
+        updateAndRenderCustomRain();
         updateAndRenderWindParticles();
         int flags = 0;
         if (effects.isSelected("Размытие скорости")) flags |= 1;
@@ -641,11 +733,11 @@ public class Ambience extends ModuleStructure {
     }
 
     public float getRainGradient() {
-        return weather.isSelected("Дождь") || weather.isSelected("Гроза") ? 1.0f : 0.0f;
+        return 0.0f;
     }
 
     public float getThunderGradient() {
-        return weather.isSelected("Гроза") ? 1.0f : 0.0f;
+        return weather.isSelected("Гроза") ? 0.5f : 0.0f;
     }
 
     public boolean overridesFog() {
@@ -727,5 +819,16 @@ public class Ambience extends ModuleStructure {
         float size, aspect;
         float angle, spin, phase;
         int color, baseAlpha;
+    }
+
+    private static final class RainDrop {
+        boolean active;
+        double x, y, z, groundY;
+    }
+
+    private static final class RainSplash {
+        boolean active;
+        double x, y, z;
+        float age, maxAge;
     }
 }
