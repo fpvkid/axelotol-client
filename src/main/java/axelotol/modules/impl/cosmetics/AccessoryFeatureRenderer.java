@@ -111,10 +111,11 @@ public class AccessoryFeatureRenderer extends FeatureRenderer<PlayerEntityRender
         float timeSec = (System.currentTimeMillis() % 100_000L) / 1000.0f;
         float sc = acc.scale.getValue();
 
+        float baseY = "wings".equals(entry.folder()) ? 0.16f : 0.34f;
         stack.push();
         getContextModel().getRootPart().applyTransform(stack);
         getContextModel().body.applyTransform(stack);
-        stack.translate(0f, 0.36f + acc.yOffset.getValue(), 0.14f + acc.zOffset.getValue());
+        stack.translate(0f, baseY + acc.yOffset.getValue(), 0.14f + acc.zOffset.getValue());
         stack.scale(-sc, -sc, sc);
         if (Math.abs(model.getCenterY()) > 0.45f) {
             stack.translate(0f, -model.getCenterY(), 0f);
