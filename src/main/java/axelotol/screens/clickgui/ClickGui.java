@@ -372,7 +372,8 @@ public class ClickGui extends Screen implements IMinecraft {
 
     private ModuleCategory page() {
         if (searching() || railRow < UTIL_ROW || railRow >= UTIL_ROW + UTILS.length) return null;
-        return UTILS[railRow - UTIL_ROW];
+        ModuleCategory cat = UTILS[railRow - UTIL_ROW];
+        return cat == ModuleCategory.THEME ? cat : null;
     }
 
     private void restoreState() {
