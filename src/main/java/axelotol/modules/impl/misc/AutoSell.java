@@ -193,6 +193,7 @@ public class AutoSell extends ModuleStructure {
 
     private RelistState relistState = RelistState.IDLE;
     private boolean relistPending;
+    private int collectedInRelist;
     private long stateEnteredMs;
     private long currentSellJitter;
     private long pauseSellUntilMs;
@@ -244,11 +245,16 @@ public class AutoSell extends ModuleStructure {
         if (msg.contains("максимум") || msg.contains("лимит") || msg.contains("переполнен")
                 || msg.contains("не более") || msg.contains("слот") || msg.contains("limit") || msg.contains("too many")) {
             pauseSellUntilMs = System.currentTimeMillis() + (long) (fullAhPauseSec.getValue() * 1000L);
-            NotificationCenter.get().info("AutoSell: АХ полон, пауза " + (int) fullAhPauseSec.getValue() + "с", 2500L);
+            NotificationCenter.get().info("AutoSell: АХ полон, жду освобождения слота (" + (int) fullAhPauseSec.getValue() + "с)", 2500L);
+        } else if (msg.contains("купил") || msg.contains("продан") || msg.contains("приобрёл")) {
+            pauseSellUntilMs = 0L;
         } else if (msg.contains("слишком часто") || msg.contains("подождите") || msg.contains("cooldown")) {
             pauseSellUntilMs = Math.max(pauseSellUntilMs, System.currentTimeMillis() + 3000L);
         } else if (msg.contains("истек") || msg.contains("не куплено") || msg.contains("возвращен") || msg.contains("хранилищ")) {
             relistPending = true;
+        } else if (msg.contains("нажать на предмет") || msg.contains("для входа на аукцион")) {
+            relistState = RelistState.IDLE;
+            if (mc.player != null) mc.player.swingHand(net.minecraft.util.Hand.MAIN_HAND);
         }
     }
 
@@ -277,12 +283,13 @@ public class AutoSell extends ModuleStructure {
             return;
         }
 
-        if (autoRelist.isValue() && (relistPending || relistTimer.finished((long) (relistIntervalSec.getValue() * 1000L)))) {
-            startRelist();
+        if (System.currentTimeMillis() < pauseSellUntilMs) {
             return;
         }
 
-        if (System.currentTimeMillis() < pauseSellUntilMs) {
+        if (autoRelist.isValue() && countFreeInvSlots() >= 2
+                && (relistPending || relistTimer.finished((long) (relistIntervalSec.getValue() * 1000L)))) {
+            startRelist();
             return;
         }
 
@@ -343,9 +350,10 @@ public class AutoSell extends ModuleStructure {
         if (mc.player == null || mc.player.networkHandler == null) return;
         relistTimer.reset();
         relistPending = false;
+        collectedInRelist = 0;
         relistState = RelistState.WAIT_MAIN_GUI;
         stateEnteredMs = System.currentTimeMillis();
-        relistClicksLeft = 18;
+        relistClicksLeft = Math.min(18, Math.max(1, countFreeInvSlots() - 1));
         String ahCmd = resolveAhCommand();
         if (humanTyping.isValue()) {
             typer.start("/" + ahCmd, typeSpeed.getSelected(), () -> {
@@ -429,8 +437,9 @@ public class AutoSell extends ModuleStructure {
             }
 
             int itemSlot = findExpiredItemSlot(handler, containerSlots, true);
-            if (itemSlot >= 0 && relistClicksLeft > 0) {
+            if (itemSlot >= 0 && relistClicksLeft > 0 && countFreeInvSlots() >= 2) {
                 relistClicksLeft--;
+                collectedInRelist++;
                 clickSlot(handler, itemSlot);
                 stateEnteredMs = now;
                 guiTimer.reset();
@@ -447,7 +456,20 @@ public class AutoSell extends ModuleStructure {
         if (mc.player != null) mc.player.closeHandledScreen();
         relistState = RelistState.IDLE;
         relistTimer.reset();
+        if (collectedInRelist > 0) {
+            NotificationCenter.get().info("AutoSell: забрано из хранилища (" + collectedInRelist + "), выставляю", 2000L);
+        }
+        collectedInRelist = 0;
         sellTimer.reset();
+    }
+
+    private int countFreeInvSlots() {
+        if (mc.player == null) return 0;
+        int free = 0;
+        for (int i = 0; i < 36; i++) {
+            if (mc.player.getInventory().getStack(i).isEmpty()) free++;
+        }
+        return free;
     }
 
     private void clickSlot(ScreenHandler handler, int slotIndex) {
