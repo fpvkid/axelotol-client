@@ -81,7 +81,6 @@ public class ModuleRepository {
             ItemScroller.class,
             TargetStrafe.class,
             AutoLeave.class,
-            Strafe.class,
             AntiCheatFilter.class,
             axelotol.modules.impl.player.fakeplayer.FakePlayer.class,
             AntiCrash.class,
