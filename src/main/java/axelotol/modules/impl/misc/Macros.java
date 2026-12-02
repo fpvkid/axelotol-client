@@ -18,7 +18,7 @@ import java.util.List;
 
 @FunctionRegister(
         name = "Macros",
-        category = ModuleCategory.MISC,
+        category = ModuleCategory.MACROS,
         description = "Создание и редактирование макросов для чата/команд с печатью по буквам"
 )
 public class Macros extends ModuleStructure {

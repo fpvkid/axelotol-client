@@ -13,6 +13,7 @@ public enum ModuleCategory {
     PLAYER("Player"),
     MISC("Misc"),
     THEME("THEME"),
+    MACROS("Macros"),
     ACCESSORIES("Accessories"),
     KNIVES("Knives"),
     CAPES("Capes"),

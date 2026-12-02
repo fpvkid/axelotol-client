@@ -22,6 +22,7 @@ public final class CategoryStyle {
             case PLAYER -> Icon.PERSON;
             case MISC -> Icon.EXTENSION;
             case THEME -> Icon.PALETTE;
+            case MACROS -> Icon.EDIT;
             case ACCESSORIES -> Icon.STAR;
             case KNIVES -> Icon.COMBAT;
             case CAPES -> Icon.SHIELD;
@@ -39,6 +40,7 @@ public final class CategoryStyle {
             case PLAYER -> Lang.t("cat.player");
             case MISC -> Lang.t("cat.misc");
             case THEME -> Lang.t("cat.theme");
+            case MACROS -> Lang.t("cat.macros");
             case ACCESSORIES -> Lang.t("cat.accessories");
             case KNIVES -> Lang.t("cat.knives");
             case CAPES -> Lang.t("cat.capes");

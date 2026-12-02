@@ -160,7 +160,7 @@ public class KnifeSkins extends ModuleStructure {
     }
 
     public boolean shouldReplace(Hand hand, ItemStack stack) {
-        if (!isState() || hand != Hand.MAIN_HAND || stack == null || stack.isEmpty()) return false;
+        if (!isState() || stack == null || stack.isEmpty()) return false;
         if ("Нет".equals(knife.getSelected())) return false;
         if (!onlySwords.isValue()) return true;
         return stack.isIn(ItemTags.SWORDS);
@@ -208,9 +208,10 @@ public class KnifeSkins extends ModuleStructure {
             }
         }
 
+        Arm arm = hand == Hand.MAIN_HAND ? player.getMainArm() : player.getMainArm().getOpposite();
         matrices.push();
         matrices.translate(0f, equipProgress * -0.6f, 0f);
-        if (player.getMainArm() == Arm.LEFT) {
+        if (arm == Arm.LEFT) {
             matrices.scale(-1f, 1f, 1f);
         }
         matrices.translate(posX.getValue(), posY.getValue(), posZ.getValue());

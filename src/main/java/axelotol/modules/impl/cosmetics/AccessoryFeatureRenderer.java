@@ -114,7 +114,7 @@ public class AccessoryFeatureRenderer extends FeatureRenderer<PlayerEntityRender
         stack.push();
         getContextModel().getRootPart().applyTransform(stack);
         getContextModel().body.applyTransform(stack);
-        stack.translate(0f, 0.72f + acc.yOffset.getValue(), 0.16f + acc.zOffset.getValue());
+        stack.translate(0f, 0.38f + acc.yOffset.getValue(), 0.16f + acc.zOffset.getValue());
         stack.scale(-sc, -sc, sc);
         queue.submitCustom(stack, layer, (mEntry, consumer) -> {
             MatrixStack local = new MatrixStack();
@@ -138,8 +138,9 @@ public class AccessoryFeatureRenderer extends FeatureRenderer<PlayerEntityRender
         stack.push();
         getContextModel().getRootPart().applyTransform(stack);
         getContextModel().leftArm.applyTransform(stack);
-        stack.translate(0.06f, 0.48f + acc.yOffset.getValue(), 0.0f + acc.zOffset.getValue());
+        stack.translate(0.06f, 0.56f + acc.yOffset.getValue(), 0.0f + acc.zOffset.getValue());
         stack.scale(-sc, -sc, sc);
+        stack.translate(6.64f / 16f, -15.25f / 16f, 0f);
         queue.submitCustom(stack, layer, (mEntry, consumer) -> {
             MatrixStack local = new MatrixStack();
             local.peek().getPositionMatrix().set(mEntry.getPositionMatrix());

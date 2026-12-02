@@ -27,6 +27,7 @@ public final class ModuleRow {
 
     private final ModuleStructure module;
     private final List<AbstractSettingComponent> components = new ArrayList<>();
+    private final List<CardSelectComponent> galleries;
     private final CardSelectComponent gallery;
 
     private final Spring hover = new Spring(0f, 18f);
@@ -44,8 +45,9 @@ public final class ModuleRow {
         this.lastState = module.isState();
         this.toggle.snap(module.isState() ? 1f : 0f);
         new SettingComponentAdder().addSettingComponent(module.settings(), components);
-        this.gallery = components.stream().filter(CardSelectComponent.class::isInstance)
-                .map(CardSelectComponent.class::cast).findFirst().orElse(null);
+        this.galleries = components.stream().filter(CardSelectComponent.class::isInstance)
+                .map(CardSelectComponent.class::cast).toList();
+        this.gallery = galleries.isEmpty() ? null : galleries.get(0);
     }
 
     public CardSelectComponent gallery() {
@@ -53,25 +55,57 @@ public final class ModuleRow {
     }
 
     private boolean inBody(AbstractSettingComponent component) {
-        return component != gallery && component.getSetting().isVisible();
+        return !(component instanceof CardSelectComponent) && component.getSetting().isVisible();
+    }
+
+    public float galleryHeight(float w, GuiLayout g) {
+        if (galleries.isEmpty()) return 0f;
+        boolean showHeaders = galleries.size() > 1;
+        float headerH = showHeaders ? g.scaled(13f) : 0f;
+        float gap = showHeaders ? g.scaled(8f) : 0f;
+        float total = 0f;
+        for (int i = 0; i < galleries.size(); i++) {
+            CardSelectComponent card = galleries.get(i);
+            card.size(w, card.getTotalHeight());
+            total += headerH + card.getTotalHeight();
+            if (i < galleries.size() - 1) total += gap;
+        }
+        return total;
     }
 
     public void renderGallery(DrawContext context, float x, float y, float w, int alpha,
-                              float mouseX, float mouseY, float delta) {
-        gallery.position(x, y);
-        gallery.size(w, gallery.getTotalHeight());
-        gallery.setAlphaMultiplier(alpha / 255f);
-        gallery.render(context, (int) mouseX, (int) mouseY, delta);
+                              float mouseX, float mouseY, float delta, GuiLayout g) {
+        boolean showHeaders = galleries.size() > 1;
+        float headerH = showHeaders ? g.scaled(13f) : 0f;
+        float gap = showHeaders ? g.scaled(8f) : 0f;
+        float curY = y;
+        for (int i = 0; i < galleries.size(); i++) {
+            CardSelectComponent card = galleries.get(i);
+            if (showHeaders) {
+                Ui.boldRow(card.getSetting().getName(), x + g.scaled(2f), curY, headerH - g.scaled(2f),
+                        g.scaled(6.2f), UiTheme.textFaint(alpha));
+                curY += headerH;
+            }
+            card.position(x, curY);
+            card.size(w, card.getTotalHeight());
+            card.setAlphaMultiplier(alpha / 255f);
+            card.render(context, (int) mouseX, (int) mouseY, delta);
+            curY += card.getTotalHeight() + gap;
+        }
     }
 
     public boolean galleryClick(float mouseX, float mouseY, int button) {
-        if (!gallery.mouseClicked(mouseX, mouseY, button)) return false;
-        if (button == 0) axelotol.util.config.impl.cosmetics.CosmeticsConfig.sync(module);
-        if (button == 0 && module.getCategory() == ModuleCategory.PETS) {
-            SelectSetting selected = (SelectSetting) gallery.getSetting();
-            module.setState(!selected.isSelected("Нет"));
+        for (CardSelectComponent card : galleries) {
+            if (card.mouseClicked(mouseX, mouseY, button)) {
+                if (button == 0) axelotol.util.config.impl.cosmetics.CosmeticsConfig.sync(module);
+                if (button == 0 && module.getCategory() == ModuleCategory.PETS) {
+                    SelectSetting selected = (SelectSetting) card.getSetting();
+                    module.setState(!selected.isSelected("Нет"));
+                }
+                return true;
+            }
         }
-        return true;
+        return false;
     }
 
     public boolean syncState() {

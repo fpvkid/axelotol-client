@@ -35,6 +35,7 @@ public final class Lang {
         put("cat.party", "Пати", "Паті", "Party", "Drużyna");
         put("cat.misc", "Разное", "Різне", "Misc", "Różne");
         put("cat.theme", "Тема", "Тема", "Theme", "Motyw");
+        put("cat.macros", "Макросы", "Макроси", "Macros", "Makra");
         put("cat.accessories", "Аксессуары", "Аксесуари", "Accessories", "Akcesoria");
         put("cat.knives", "Ножи", "Ножі", "Knives", "Noże");
         put("cat.capes", "Плащи", "Плащі", "Capes", "Peleryny");

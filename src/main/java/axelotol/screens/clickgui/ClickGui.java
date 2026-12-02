@@ -59,7 +59,7 @@ public class ClickGui extends Screen implements IMinecraft {
     private static final ModuleCategory[] COSMETIC_CATEGORIES = {
             ModuleCategory.CAPES, ModuleCategory.KNIVES, ModuleCategory.ACCESSORIES, ModuleCategory.PETS
     };
-    private static final ModuleCategory[] UTILS = {ModuleCategory.THEME};
+    private static final ModuleCategory[] UTILS = {ModuleCategory.THEME, ModuleCategory.MACROS};
     private static final int TAB_COUNT = CATEGORIES.length;
     private static final int FAV_ROW = TAB_COUNT;
     private static final int HEAD_ROW = FAV_ROW + 1;
@@ -740,6 +740,7 @@ public class ClickGui extends Screen implements IMinecraft {
     }
 
     private float measureContentHeight(int columns, GuiLayout g) {
+        if (wardrobe()) return visible.get(0).galleryHeight(listW, g);
         int lines = (visible.size() + columns - 1) / Math.max(1, columns);
         return lines <= 0 ? 0f : lines * rowStep(g) - g.moduleRowGap;
     }
@@ -1413,10 +1414,15 @@ public class ClickGui extends Screen implements IMinecraft {
         if (wardrobe()) {
             ModuleRow row = visible.get(0);
             row.update(lastDelta, false, g);
+            float scroll = listScroll.get();
             Ui.clipStart(listX - g.scaled(1f), listBodyY - g.scaled(2f), listW + g.scaled(6f), listH + g.scaled(4f));
-            row.renderGallery(context, listX, listBodyY, listW, (int) (alpha * g.staggerIn(0, gridReveal.get())),
-                    mouseX, mouseY, lastDelta);
+            row.renderGallery(context, listX, listBodyY - scroll, listW, (int) (alpha * g.staggerIn(0, gridReveal.get())),
+                    mouseX, mouseY, lastDelta, g);
             Ui.clipEnd();
+            if (listContentH > listH + 0.5f) {
+                Ui.scrollbar(listX + listW + g.scaled(4f), listBodyY, listH,
+                        listContentH, scroll, g.scaled(1.8f), alpha);
+            }
             return;
         }
         if (visible.isEmpty()) {
