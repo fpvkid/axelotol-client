@@ -222,7 +222,7 @@ public class KnifeSkins extends ModuleStructure {
         }
         model.applyFirstPersonCameraAndView(matrices, animToPlay, animTimeSec);
 
-        RenderLayer layer = RenderLayers.entityCutoutNoCull(model.getTexture());
+        RenderLayer layer = RenderLayers.entityCutout(model.getTexture());
         final String finalAnim = animToPlay;
         final float finalTime = animTimeSec;
         queue.submitCustom(matrices, layer, (entry, consumer) -> {

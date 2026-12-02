@@ -305,8 +305,8 @@ public final class EvoGeoModel {
             JsonObject uvObj = uvEl.getAsJsonObject();
             addFaceIfPresent(verts, uvObj, "north", tw, th, x1, y2, z1, x2, y2, z1, x2, y1, z1, x1, y1, z1, 0, 0, -1);
             addFaceIfPresent(verts, uvObj, "south", tw, th, x2, y2, z2, x1, y2, z2, x1, y1, z2, x2, y1, z2, 0, 0, 1);
-            addFaceIfPresent(verts, uvObj, "east",  tw, th, x2, y2, z1, x2, y2, z2, x2, y1, z2, x2, y1, z1, 1, 0, 0);
-            addFaceIfPresent(verts, uvObj, "west",  tw, th, x1, y2, z2, x1, y2, z1, x1, y1, z1, x1, y1, z2, -1, 0, 0);
+            addFaceIfPresent(verts, uvObj, "west",  tw, th, x2, y2, z1, x2, y2, z2, x2, y1, z2, x2, y1, z1, 1, 0, 0);
+            addFaceIfPresent(verts, uvObj, "east",  tw, th, x1, y2, z2, x1, y2, z1, x1, y1, z1, x1, y1, z2, -1, 0, 0);
             addFaceIfPresent(verts, uvObj, "up",    tw, th, x1, y2, z2, x2, y2, z2, x2, y2, z1, x1, y2, z1, 0, 1, 0);
             addFaceIfPresent(verts, uvObj, "down",  tw, th, x1, y1, z1, x2, y1, z1, x2, y1, z2, x1, y1, z2, 0, -1, 0);
         } else if (uvEl != null && uvEl.isJsonArray()) {
