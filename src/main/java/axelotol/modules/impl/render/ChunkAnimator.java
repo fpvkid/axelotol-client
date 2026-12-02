@@ -93,7 +93,7 @@ public class ChunkAnimator extends ModuleStructure {
         } else if (latestBuildTime > prevBuild) {
             lastBuildTimes.put(key, latestBuildTime);
             double distFromCam = Math.hypot((ox + 64.0) - camX, (oz + 64.0) - realCamZ);
-            if (distFromCam > 56.0) {
+            if (distFromCam > 128.0) {
                 seenSections.put(key, now);
                 firstSeen = now;
             }
