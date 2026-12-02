@@ -96,25 +96,26 @@ public class Waypoints extends ModuleStructure {
             double y = Math.round(mc.player.getY() * 10.0) / 10.0;
             double z = Math.round(mc.player.getZ() * 10.0) / 10.0;
             String dim = WaypointRepository.currentDimension();
+            String worldKey = WaypointRepository.currentWorldKey();
             WaypointRepository repo = WaypointRepository.getInstance();
             if (onlyLastDeath.isValue()) {
-                repo.all().removeIf(w -> w.name().startsWith("Смерть"));
+                repo.all().removeIf(w -> w.name().startsWith("Смерть") && WaypointRepository.sameWorld(w.worldKey(), worldKey));
                 repo.addOrReplace(new Waypoint(
-                        "Смерть", x, y, z, dim, 0xFFFF5252, true, true, System.currentTimeMillis()
+                        "Смерть", x, y, z, dim, worldKey, 0xFFFF5252, true, true, System.currentTimeMillis()
                 ));
             } else {
                 String label = "Смерть #" + (deathCounter++);
                 repo.addOrReplace(new Waypoint(
-                        label, x, y, z, dim, 0xFFFF5252, true, true, System.currentTimeMillis()
+                        label, x, y, z, dim, worldKey, 0xFFFF5252, true, true, System.currentTimeMillis()
                 ));
                 int max = Math.max(1, (int) maxDeathWaypoints.getValue());
-                List<Waypoint> deaths = repo.all().stream()
+                List<Waypoint> deaths = repo.forCurrentWorld().stream()
                         .filter(w -> w.name().startsWith("Смерть"))
                         .sorted((a, b) -> Long.compare(a.createdAtMs(), b.createdAtMs()))
                         .toList();
                 if (deaths.size() > max) {
                     for (int i = 0; i < deaths.size() - max; i++) {
-                        repo.remove(deaths.get(i).name());
+                        repo.remove(deaths.get(i).name(), worldKey);
                     }
                 }
             }
@@ -164,7 +165,7 @@ public class Waypoints extends ModuleStructure {
         }
 
         WaypointRepository.getInstance().addOrReplace(new Waypoint(
-                label, x, y, z, WaypointRepository.currentDimension(), col, true, true, System.currentTimeMillis()
+                label, x, y, z, WaypointRepository.currentDimension(), WaypointRepository.currentWorldKey(), col, true, true, System.currentTimeMillis()
         ));
     }
 
@@ -180,7 +181,7 @@ public class Waypoints extends ModuleStructure {
     public void onWorldRender(WorldRenderEvent event) {
         if (mc.player == null || mc.world == null || !renderBeam.isValue()) return;
         String dim = WaypointRepository.currentDimension();
-        List<Waypoint> list = WaypointRepository.getInstance().all();
+        List<Waypoint> list = WaypointRepository.getInstance().forCurrentWorld();
         for (int i = 0; i < list.size(); i++) {
             Waypoint wp = list.get(i);
             if (!wp.enabled() || !dim.equals(wp.dimension())) continue;
@@ -203,7 +204,7 @@ public class Waypoints extends ModuleStructure {
     public void onDraw(DrawEvent event) {
         if (mc.player == null || mc.world == null || mc.options.hudHidden || ClickGui.isOpen()) return;
         String dim = WaypointRepository.currentDimension();
-        List<Waypoint> list = WaypointRepository.getInstance().all();
+        List<Waypoint> list = WaypointRepository.getInstance().forCurrentWorld();
         if (list.isEmpty()) return;
 
         float sw = Render2D.getFixedScaledWidth();

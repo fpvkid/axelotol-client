@@ -54,7 +54,7 @@ public final class WaypointsPage {
         drawHeaderButton(clearX, clearY, clearW, clearH, "Очистить", mouseX, mouseY, alpha, false, g);
         drawHeaderButton(stopX, stopY, stopW, stopH, "Стоп", mouseX, mouseY, alpha, false, g);
 
-        List<Waypoint> waypoints = WaypointRepository.getInstance().all();
+        List<Waypoint> waypoints = WaypointRepository.getInstance().forCurrentWorld();
         float curY = this.listStartY + headerH + g.scaled(4f);
         if (waypoints.isEmpty()) {
             float emptyY = curY + Math.min(h * 0.25f, g.scaled(42f));
@@ -159,13 +159,14 @@ public final class WaypointsPage {
 
         if (Ui.hit(mouseX, mouseY, hereX, hereY, hereW, hereH)) {
             if (mc != null && mc.player != null) {
-                int idx = WaypointRepository.getInstance().all().size() + 1;
+                int idx = WaypointRepository.getInstance().forCurrentWorld().size() + 1;
                 WaypointRepository.getInstance().addOrReplace(new Waypoint(
                         "Точка #" + idx,
                         Math.round(mc.player.getX() * 10.0) / 10.0,
                         Math.round(mc.player.getY() * 10.0) / 10.0,
                         Math.round(mc.player.getZ() * 10.0) / 10.0,
                         WaypointRepository.currentDimension(),
+                        WaypointRepository.currentWorldKey(),
                         0xFF60CDFF, true, false, System.currentTimeMillis()
                 ));
                 axelotol.modules.impl.misc.Waypoints mod = axelotol.util.Instance.get(axelotol.modules.impl.misc.Waypoints.class);
@@ -195,7 +196,7 @@ public final class WaypointsPage {
             return true;
         }
 
-        List<Waypoint> waypoints = WaypointRepository.getInstance().all();
+        List<Waypoint> waypoints = WaypointRepository.getInstance().forCurrentWorld();
         float curY = this.listStartY + g.scaled(16f) + g.scaled(4f);
         float btnSz = g.scaled(11f);
         for (int i = 0; i < waypoints.size(); i++) {
@@ -225,11 +226,11 @@ public final class WaypointsPage {
             }
 
             if (Ui.hit(mouseX, mouseY, delX, btnY, btnSz, btnSz)) {
-                WaypointRepository.getInstance().remove(wp.name());
+                WaypointRepository.getInstance().remove(wp.name(), wp.worldKey());
                 return true;
             }
             if (Ui.hit(mouseX, mouseY, togX, btnY, btnSz, btnSz)) {
-                WaypointRepository.getInstance().toggle(wp.name());
+                WaypointRepository.getInstance().toggle(wp.name(), wp.worldKey());
                 return true;
             }
             if (Ui.hit(mouseX, mouseY, editX, btnY, btnSz, btnSz)

@@ -66,7 +66,7 @@ public final class GlassHandsRenderer {
     }
 
     public void configure(int style, int color, float opacity, float glow, boolean trail) {
-        boolean useTrail = style == 7 && trail && glow > 0.0f;
+        boolean useTrail = (style == 7 || style == 8) && trail && glow > 0.0f;
         if (this.style != style || trailEnabled != useTrail) resetTrailHistory();
         this.style = style;
         this.tintColor = (color >>> 24) == 0 ? (color | 0xFF000000) : color;

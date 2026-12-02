@@ -17,6 +17,8 @@ import axelotol.util.render.shader.GlassHandsRenderer;
         description = "Движущееся FBM-свечение и дым по контуру рук и оружия (как в EvoVis)"
 )
 public class HandSmoke extends ModuleStructure {
+    private static HandSmoke instance;
+
     private final ColorSetting color = new ColorSetting("Цвет", "Основной цвет контурного дыма/свечения")
             .value(0xFF60CDFF);
 
@@ -28,6 +30,11 @@ public class HandSmoke extends ModuleStructure {
 
     public HandSmoke() {
         settings(color, glowStrength, trail);
+        instance = this;
+    }
+
+    public static HandSmoke getInstance() {
+        return instance;
     }
 
     @Override

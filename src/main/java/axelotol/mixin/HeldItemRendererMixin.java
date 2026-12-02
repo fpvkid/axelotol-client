@@ -28,6 +28,7 @@ import axelotol.events.impl.HandOffsetEvent;
 import axelotol.events.impl.HeldItemUpdateEvent;
 import axelotol.events.impl.ItemRendererEvent;
 import axelotol.modules.impl.render.GlassHands;
+import axelotol.modules.impl.render.HandSmoke;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -76,11 +77,18 @@ public abstract class HeldItemRendererMixin {
         if (event.getOffHand() != this.offHand) this.offHand = event.getOffHand();
     }
 
+    @Unique
+    private static boolean axelotolIsHandShaderActive() {
+        GlassHands glassHands = GlassHands.getInstance();
+        if (glassHands != null && glassHands.isState()) return true;
+        HandSmoke handSmoke = HandSmoke.getInstance();
+        return handSmoke != null && handSmoke.isState();
+    }
+
     @Inject(method = "renderItem(FLnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;Lnet/minecraft/client/network/ClientPlayerEntity;I)V", at = @At("HEAD"))
     private void onRenderItemPre(float tickProgress, MatrixStack matrices, OrderedRenderCommandQueue orderedRenderCommandQueue, ClientPlayerEntity player, int light, CallbackInfo ci) {
         axelotolClearMaps();
-        GlassHands glassHands = GlassHands.getInstance();
-        if (glassHands != null && glassHands.isState()) {
+        if (axelotolIsHandShaderActive()) {
             GlassHandsRenderEvent event = new GlassHandsRenderEvent(GlassHandsRenderEvent.Phase.PRE, matrices, tickProgress);
             EventManager.callEvent(event);
         }
@@ -88,8 +96,7 @@ public abstract class HeldItemRendererMixin {
 
     @Inject(method = "renderFirstPersonMap", at = @At("HEAD"), cancellable = true)
     private void onRenderFirstPersonMap(MatrixStack matrices, OrderedRenderCommandQueue queue, int light, ItemStack stack, CallbackInfo ci) {
-        GlassHands glassHands = GlassHands.getInstance();
-        if (glassHands != null && glassHands.isState() && !axelotolRenderingDeferredMap) {
+        if (axelotolIsHandShaderActive() && !axelotolRenderingDeferredMap) {
             axelotolMapPos.add(new Matrix4f(matrices.peek().getPositionMatrix()));
             axelotolMapNorm.add(new Matrix3f(matrices.peek().getNormalMatrix()));
             axelotolMapLight.add(light);
@@ -100,8 +107,7 @@ public abstract class HeldItemRendererMixin {
 
     @Inject(method = "renderItem(FLnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;Lnet/minecraft/client/network/ClientPlayerEntity;I)V", at = @At("TAIL"))
     private void onRenderItemPost(float tickProgress, MatrixStack matrices, OrderedRenderCommandQueue orderedRenderCommandQueue, ClientPlayerEntity player, int light, CallbackInfo ci) {
-        GlassHands glassHands = GlassHands.getInstance();
-        if (glassHands != null && glassHands.isState()) {
+        if (axelotolIsHandShaderActive()) {
             this.client.gameRenderer.getEntityRenderDispatcher().render();
             this.client.getBufferBuilders().getEntityVertexConsumers().draw();
             GlassHandsRenderEvent event = new GlassHandsRenderEvent(GlassHandsRenderEvent.Phase.POST, matrices, tickProgress);

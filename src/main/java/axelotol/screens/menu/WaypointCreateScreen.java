@@ -65,7 +65,7 @@ public class WaypointCreateScreen extends Screen {
                 }
             }
         } else {
-            int nextIdx = WaypointRepository.getInstance().all().size() + 1;
+            int nextIdx = WaypointRepository.getInstance().forCurrentWorld().size() + 1;
             this.nameText = "Точка #" + nextIdx;
             this.xText = mc.player != null ? String.valueOf((int) Math.round(mc.player.getX())) : "0";
             this.yText = mc.player != null ? String.valueOf((int) Math.round(mc.player.getY())) : "64";
@@ -278,12 +278,15 @@ public class WaypointCreateScreen extends Screen {
         double px = parseDouble(xText, 0);
         double py = parseDouble(yText, 64);
         double pz = parseDouble(zText, 0);
+        String worldKey = (editing != null && editing.worldKey() != null && !editing.worldKey().isBlank())
+                ? editing.worldKey()
+                : WaypointRepository.currentWorldKey();
         if (editing != null && !editing.name().equalsIgnoreCase(name)) {
-            WaypointRepository.getInstance().remove(editing.name());
+            WaypointRepository.getInstance().remove(editing.name(), worldKey);
         }
         String dim = editing != null ? editing.dimension() : WaypointRepository.currentDimension();
         WaypointRepository.getInstance().addOrReplace(new Waypoint(
-                name, px, py, pz, dim, PALETTE[colorIndex], true, temporary, System.currentTimeMillis()
+                name, px, py, pz, dim, worldKey, PALETTE[colorIndex], true, temporary, System.currentTimeMillis()
         ));
         Waypoints mod = Instance.get(Waypoints.class);
         if (mod != null && !mod.isState()) mod.setState(true);
