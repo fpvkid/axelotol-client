@@ -49,6 +49,11 @@ public class Ambience extends ModuleStructure {
             .setValue(1.0F)
             .visible(() -> !particlesMode.isSelected(OFF));
 
+    SliderSettings particlesRadius = new SliderSettings("Радиус осадков", "Дальность спавна метели и листков сакуры вокруг игрока")
+            .range(12, 48)
+            .setValue(30)
+            .visible(() -> !particlesMode.isSelected(OFF));
+
     SelectSetting sky = new SelectSetting("Небо", "Шейдер неба поверх мира")
             .value(OFF, "Аврора", "Галактика", "Синтвейв", "Затмение", "Облака")
             .selected(OFF);
@@ -125,7 +130,7 @@ public class Ambience extends ModuleStructure {
         settings(
                 preset,
                 time, weather,
-                particlesMode, particlesDensity,
+                particlesMode, particlesDensity, particlesRadius,
                 sky, skyColor, skyStrength, skySpeed,
                 wetWorld, wetIntensity, wetPuddles, wetRipples, wetTint,
                 fog, fogColor, fogRange,
@@ -168,17 +173,19 @@ public class Ambience extends ModuleStructure {
         boolean snow = particlesMode.isSelected("Метель") || particlesMode.isSelected("Метель + Сакура");
         boolean sakura = particlesMode.isSelected("Листья сакуры") || particlesMode.isSelected("Метель + Сакура");
         float density = particlesDensity.getValue();
+        double span = particlesRadius.getValue() * 2.0;
+        double areaScale = Math.max(1.0, (particlesRadius.getValue() / 16.0));
 
         double px = mc.player.getX();
         double py = mc.player.getY();
         double pz = mc.player.getZ();
 
         if (snow) {
-            int count = Math.max(1, Math.round(14 * density));
+            int count = Math.max(1, Math.round(18 * density * (float) areaScale));
             for (int i = 0; i < count; i++) {
-                double x = px + (random.nextDouble() - 0.5) * 28.0;
-                double y = py + 1.0 + random.nextDouble() * 12.0;
-                double z = pz + (random.nextDouble() - 0.5) * 28.0;
+                double x = px + (random.nextDouble() - 0.5) * span;
+                double y = py - 2.0 + random.nextDouble() * 18.0;
+                double z = pz + (random.nextDouble() - 0.5) * span;
                 double vx = 0.14 + random.nextDouble() * 0.08;
                 double vy = -0.05 - random.nextDouble() * 0.05;
                 double vz = 0.08 + random.nextDouble() * 0.06;
@@ -186,11 +193,11 @@ public class Ambience extends ModuleStructure {
             }
         }
         if (sakura) {
-            int count = Math.max(1, Math.round(7 * density));
+            int count = Math.max(1, Math.round(9 * density * (float) areaScale));
             for (int i = 0; i < count; i++) {
-                double x = px + (random.nextDouble() - 0.5) * 26.0;
-                double y = py + 2.5 + random.nextDouble() * 11.0;
-                double z = pz + (random.nextDouble() - 0.5) * 26.0;
+                double x = px + (random.nextDouble() - 0.5) * span;
+                double y = py + 1.0 + random.nextDouble() * 16.0;
+                double z = pz + (random.nextDouble() - 0.5) * span;
                 double vx = 0.03 + (random.nextDouble() - 0.5) * 0.04;
                 double vy = -0.02 - random.nextDouble() * 0.02;
                 double vz = 0.02 + (random.nextDouble() - 0.5) * 0.04;
