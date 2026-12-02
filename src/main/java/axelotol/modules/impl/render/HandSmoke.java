@@ -9,8 +9,12 @@ import axelotol.modules.module.setting.implement.BooleanSetting;
 import axelotol.modules.module.setting.implement.ColorSetting;
 import axelotol.modules.module.setting.implement.SelectSetting;
 import axelotol.modules.module.setting.implement.SliderSettings;
-import axelotol.util.render.Render3D;
+import axelotol.util.render.GlowSprites;
+import net.minecraft.client.render.VertexConsumer;
+import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.util.math.Vec3d;
+import org.joml.Matrix4f;
+import org.joml.Quaternionf;
 
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -28,6 +32,7 @@ public class HandSmoke extends ModuleStructure {
         double vx, vy, vz;
         float age, maxAge;
         float size;
+        float seed;
         int col1, col2;
     }
 
@@ -80,31 +85,32 @@ public class HandSmoke extends ModuleStructure {
         Vec3d up = right.crossProduct(forward).normalize();
 
         float swing = mc.player.getHandSwingProgress(event.getPartialTicks());
-        float swingMul = (boostSwing.isValue() && swing > 0.01f) ? 2.6f : 1.0f;
-        spawnAccum += dt * 28f * density.getValue() * swingMul;
+        float swingMul = (boostSwing.isValue() && swing > 0.01f) ? 2.8f : 1.0f;
+        spawnAccum += dt * 36f * density.getValue() * swingMul;
 
-        while (spawnAccum >= 1f && puffs.size() < 260) {
+        while (spawnAccum >= 1f && puffs.size() < 280) {
             spawnAccum -= 1f;
             SmokePuff p = new SmokePuff();
-            float swingX = (float) Math.sin(swing * Math.PI) * -0.26f;
+            float swingX = (float) Math.sin(swing * Math.PI) * -0.22f;
             float swingY = (float) Math.sin(swing * Math.PI) * 0.14f;
             Vec3d origin = camPos
-                    .add(forward.multiply(0.58))
-                    .add(right.multiply(0.32 + swingX + (random.nextFloat() - 0.5f) * 0.08f))
-                    .add(up.multiply(-0.24 + swingY + (random.nextFloat() - 0.5f) * 0.06f));
+                    .add(forward.multiply(0.50))
+                    .add(right.multiply(0.24 + swingX + (random.nextFloat() - 0.5f) * 0.05f))
+                    .add(up.multiply(-0.18 + swingY + (random.nextFloat() - 0.5f) * 0.04f));
 
             p.x = origin.x;
             p.y = origin.y;
             p.z = origin.z;
 
             String mode = style.getSelected();
-            float rise = "Пламя".equals(mode) ? 0.42f : ("Дым".equals(mode) ? 0.24f : 0.30f);
-            p.vx = (random.nextFloat() - 0.5f) * 0.16f + forward.x * 0.08f;
-            p.vy = rise * (0.7f + random.nextFloat() * 0.6f);
-            p.vz = (random.nextFloat() - 0.5f) * 0.16f + forward.z * 0.08f;
+            float rise = "Пламя".equals(mode) ? 0.34f : ("Дым".equals(mode) ? 0.18f : 0.24f);
+            p.vx = (random.nextFloat() - 0.5f) * 0.12f + forward.x * 0.05f;
+            p.vy = rise * (0.7f + random.nextFloat() * 0.5f);
+            p.vz = (random.nextFloat() - 0.5f) * 0.12f + forward.z * 0.05f;
             p.age = 0f;
-            p.maxAge = "Дым".equals(mode) ? (0.85f + random.nextFloat() * 0.5f) : (0.55f + random.nextFloat() * 0.35f);
-            p.size = (0.022f + random.nextFloat() * 0.020f) * size.getValue();
+            p.maxAge = "Дым".equals(mode) ? (0.95f + random.nextFloat() * 0.45f) : (0.60f + random.nextFloat() * 0.35f);
+            p.size = (0.075f + random.nextFloat() * 0.055f) * size.getValue();
+            p.seed = random.nextFloat() * 6.283f;
             if ("Пламя".equals(mode)) {
                 p.col1 = 0xFFFFB74D;
                 p.col2 = 0xFFFF3D00;
@@ -115,6 +121,12 @@ public class HandSmoke extends ModuleStructure {
             puffs.add(p);
         }
 
+        if (puffs.isEmpty()) return;
+        VertexConsumerProvider.Immediate consumers = mc.getBufferBuilders().getEntityVertexConsumers();
+        VertexConsumer vc = GlowSprites.consumer(consumers);
+        Matrix4f base = event.getStack().peek().getPositionMatrix();
+        Quaternionf camRot = cam.getRotation();
+
         Iterator<SmokePuff> it = puffs.iterator();
         while (it.hasNext()) {
             SmokePuff p = it.next();
@@ -123,15 +135,16 @@ public class HandSmoke extends ModuleStructure {
                 it.remove();
                 continue;
             }
-            p.x += p.vx * dt;
+            float swirl = (float) Math.sin(p.age * 6.0f + p.seed) * 0.09f;
+            p.x += (p.vx + right.x * swirl) * dt;
             p.y += p.vy * dt;
-            p.z += p.vz * dt;
+            p.z += (p.vz + right.z * swirl) * dt;
             p.vx *= 0.96;
             p.vz *= 0.96;
 
             float life = p.age / p.maxAge;
             float fade = (float) Math.sin(Math.min(1f, life) * Math.PI);
-            int alpha = Math.max(0, Math.min(220, (int) (fade * 175f)));
+            int alpha = Math.max(0, Math.min(115, (int) (fade * 88f)));
             int r1 = (p.col1 >> 16) & 0xFF, g1 = (p.col1 >> 8) & 0xFF, b1 = p.col1 & 0xFF;
             int r2 = (p.col2 >> 16) & 0xFF, g2 = (p.col2 >> 8) & 0xFF, b2 = p.col2 & 0xFF;
             int rr = (int) (r1 + (r2 - r1) * life);
@@ -139,16 +152,9 @@ public class HandSmoke extends ModuleStructure {
             int bb = (int) (b1 + (b2 - b1) * life);
             int col = (alpha << 24) | (rr << 16) | (gg << 8) | bb;
 
-            float sz = p.size * (0.7f + life * 0.9f);
-            Vec3d r = right.multiply(sz);
-            Vec3d u = up.multiply(sz);
-            Render3D.drawQuad(
-                    p.x - r.x - u.x, p.y - r.y - u.y, p.z - r.z - u.z,
-                    p.x + r.x - u.x, p.y + r.y - u.y, p.z + r.z - u.z,
-                    p.x + r.x + u.x, p.y + r.y + u.y, p.z + r.z + u.z,
-                    p.x - r.x + u.x, p.y - r.y + u.y, p.z - r.z + u.z,
-                    col, true
-            );
+            float sz = p.size * (0.65f + life * 1.15f);
+            GlowSprites.billboard(base, vc, camPos, camRot, p.x, p.y, p.z, sz, col);
         }
+        consumers.draw();
     }
 }
