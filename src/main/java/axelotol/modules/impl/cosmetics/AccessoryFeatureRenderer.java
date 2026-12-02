@@ -20,34 +20,34 @@ import java.util.Map;
 public class AccessoryFeatureRenderer extends FeatureRenderer<PlayerEntityRenderState, PlayerEntityModel> {
 
     private record HeadFit(float scaleMul, float forwardAdd, float liftAdd) {}
-    private record BackEntry(String folder, String id, boolean animated) {}
+    private record BackEntry(String folder, String geo, String tex, boolean animated) {}
 
     private static final Map<String, BackEntry> BACK_ENTRIES = new HashMap<>();
     private static final Map<String, EvoGeoModel> EVO_CACHE = new HashMap<>();
 
     static {
-        BACK_ENTRIES.put("Рюкзак Adidas", new BackEntry("backpacks", "adidas", false));
-        BACK_ENTRIES.put("Рюкзак Gucci", new BackEntry("backpacks", "gucci", false));
-        BACK_ENTRIES.put("Рюкзак Hermes", new BackEntry("backpacks", "hermes", false));
-        BACK_ENTRIES.put("Рюкзак Labubu", new BackEntry("backpacks", "labubu", false));
-        BACK_ENTRIES.put("Рюкзак Louis Vuitton", new BackEntry("backpacks", "lui_vuitton", false));
-        BACK_ENTRIES.put("Посох мага", new BackEntry("backpacks", "mage_staff", false));
-        BACK_ENTRIES.put("Рюкзак Nike", new BackEntry("backpacks", "nike", false));
-        BACK_ENTRIES.put("Рюкзак Snoopy", new BackEntry("backpacks", "snoopy", false));
+        BACK_ENTRIES.put("Рюкзак Adidas", new BackEntry("backpacks", "adidas", "adidas", false));
+        BACK_ENTRIES.put("Рюкзак Gucci", new BackEntry("backpacks", "gucci", "gucci", false));
+        BACK_ENTRIES.put("Рюкзак Hermes", new BackEntry("backpacks", "hermes", "hermes", false));
+        BACK_ENTRIES.put("Рюкзак Labubu", new BackEntry("backpacks", "labubu", "labubu", false));
+        BACK_ENTRIES.put("Рюкзак Louis Vuitton", new BackEntry("backpacks", "lui_vuitton", "lui_vuitton", false));
+        BACK_ENTRIES.put("Посох мага", new BackEntry("backpacks", "mage_staff", "mage_staff", false));
+        BACK_ENTRIES.put("Рюкзак Nike", new BackEntry("backpacks", "nike", "nike", false));
+        BACK_ENTRIES.put("Рюкзак Snoopy", new BackEntry("backpacks", "snoopy", "snoopy", false));
 
-        BACK_ENTRIES.put("Крылья Ангела", new BackEntry("wings", "angel", false));
-        BACK_ENTRIES.put("Крылья Синего дракона", new BackEntry("wings", "blue_dragon", true));
-        BACK_ENTRIES.put("Тёмные крылья", new BackEntry("wings", "dark", true));
-        BACK_ENTRIES.put("Крылья Демона", new BackEntry("wings", "demon", false));
-        BACK_ENTRIES.put("Крылья Дракона", new BackEntry("wings", "dragon", false));
-        BACK_ENTRIES.put("Пасхальные крылья", new BackEntry("wings", "easter", true));
-        BACK_ENTRIES.put("Крылья Гуля", new BackEntry("wings", "ghoul", true));
-        BACK_ENTRIES.put("Крылья Пульс", new BackEntry("wings", "pulse", true));
-        BACK_ENTRIES.put("Крылья Рокера", new BackEntry("wings", "rocker", true));
-        BACK_ENTRIES.put("Крылья Паука", new BackEntry("wings", "spider", true));
-        BACK_ENTRIES.put("Крылья Трезубца", new BackEntry("wings", "trident", true));
-        BACK_ENTRIES.put("Крылья Вулкана", new BackEntry("wings", "vulcano", true));
-        BACK_ENTRIES.put("Крылья WOTA", new BackEntry("wings", "wota", true));
+        BACK_ENTRIES.put("Крылья Ангела", new BackEntry("wings", "angel", "angel_white", false));
+        BACK_ENTRIES.put("Крылья Синего дракона", new BackEntry("wings", "blue_dragon", "blue_dragon", true));
+        BACK_ENTRIES.put("Тёмные крылья", new BackEntry("wings", "dark", "dark", true));
+        BACK_ENTRIES.put("Крылья Демона", new BackEntry("wings", "demon", "demon_red", false));
+        BACK_ENTRIES.put("Крылья Дракона", new BackEntry("wings", "dragon", "baby_dragon_white", false));
+        BACK_ENTRIES.put("Пасхальные крылья", new BackEntry("wings", "easter", "easter", true));
+        BACK_ENTRIES.put("Крылья Гуля", new BackEntry("wings", "ghoul", "ghoul", true));
+        BACK_ENTRIES.put("Крылья Пульс", new BackEntry("wings", "pulse", "pulse", true));
+        BACK_ENTRIES.put("Крылья Рокера", new BackEntry("wings", "rocker", "rocker", true));
+        BACK_ENTRIES.put("Крылья Паука", new BackEntry("wings", "spider", "spider", true));
+        BACK_ENTRIES.put("Крылья Трезубца", new BackEntry("wings", "trident", "trident", true));
+        BACK_ENTRIES.put("Крылья Вулкана", new BackEntry("wings", "vulcano", "vulcano", true));
+        BACK_ENTRIES.put("Крылья WOTA", new BackEntry("wings", "wota", "wota", true));
     }
 
     public AccessoryFeatureRenderer(FeatureRendererContext<PlayerEntityRenderState, PlayerEntityModel> context) {
@@ -99,10 +99,10 @@ public class AccessoryFeatureRenderer extends FeatureRenderer<PlayerEntityRender
         String sel = acc.back.getSelected();
         BackEntry entry = BACK_ENTRIES.get(sel);
         if (entry == null) return;
-        EvoGeoModel model = EVO_CACHE.computeIfAbsent(entry.folder() + "/" + entry.id(), k -> EvoGeoModel.load(
-                "/assets/axelotol/evocosmetic/" + entry.folder() + "/" + entry.id() + ".geo.json",
-                entry.animated() ? "/assets/axelotol/evocosmetic/" + entry.folder() + "/" + entry.id() + ".animation.json" : null,
-                Identifier.of("axelotol", "textures/evocosmetic/" + entry.folder() + "/" + entry.id() + ".png")
+        EvoGeoModel model = EVO_CACHE.computeIfAbsent(entry.folder() + "/" + entry.geo() + ":" + entry.tex(), k -> EvoGeoModel.load(
+                "/assets/axelotol/evocosmetic/" + entry.folder() + "/" + entry.geo() + ".geo.json",
+                entry.animated() ? "/assets/axelotol/evocosmetic/" + entry.folder() + "/" + entry.geo() + ".animation.json" : null,
+                Identifier.of("axelotol", "textures/evocosmetic/" + entry.folder() + "/" + entry.tex() + ".png")
         ));
         if (model == null) return;
 
