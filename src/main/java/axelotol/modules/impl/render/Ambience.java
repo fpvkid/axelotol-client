@@ -47,6 +47,32 @@ public class Ambience extends ModuleStructure {
             .setValue(0.85F)
             .visible(this::skyOn);
 
+    SliderSettings skySpeed = new SliderSettings("Скорость неба", "Скорость анимации шейдера неба")
+            .range(0.2F, 2.5F)
+            .setValue(1.0F)
+            .visible(this::skyOn);
+
+    BooleanSetting wetWorld = new BooleanSetting("WetWorld", "Эффект мокрого мира: лужи, глянец и капли на земле")
+            .setValue(false);
+
+    SliderSettings wetIntensity = new SliderSettings("Влажность", "Насыщенность мокрого блеска и отражений")
+            .range(0.1F, 1.0F)
+            .setValue(0.65F)
+            .visible(() -> wetWorld.isValue());
+
+    SliderSettings wetPuddles = new SliderSettings("Лужи", "Размер и количество луж на поверхностях")
+            .range(0.1F, 1.0F)
+            .setValue(0.55F)
+            .visible(() -> wetWorld.isValue());
+
+    BooleanSetting wetRipples = new BooleanSetting("Капли на воде", "Анимированные круги от дождя в лужах")
+            .setValue(true)
+            .visible(() -> wetWorld.isValue());
+
+    ColorSetting wetTint = new ColorSetting("Оттенок бликов", "Цвет отражений и влажного блеска")
+            .value(0xFF88CCFF)
+            .visible(() -> wetWorld.isValue());
+
     BooleanSetting fog = new BooleanSetting("Туман", "Свой туман")
             .setValue(false);
 
@@ -59,6 +85,14 @@ public class Ambience extends ModuleStructure {
             .setValue(160)
             .visible(() -> fog.isValue());
 
+    SliderSettings atmoGlow = new SliderSettings("Атмосферный свет", "Мягкое свечение горизонта и атмосферы")
+            .range(0.0F, 1.0F)
+            .setValue(0.30F);
+
+    SliderSettings saturation = new SliderSettings("Насыщенность", "Контраст и сочность красок мира")
+            .range(0.6F, 1.6F)
+            .setValue(1.05F);
+
     MultiSelectSetting effects = new MultiSelectSetting("Эффекты", "Пост-эффекты экрана")
             .value("Размытие скорости", "Низкое HP", "Свечение");
 
@@ -70,7 +104,14 @@ public class Ambience extends ModuleStructure {
 
     public Ambience() {
         super();
-        settings(time, weather, sky, skyColor, skyStrength, fog, fogColor, fogRange, effects);
+        settings(
+                time, weather,
+                sky, skyColor, skyStrength, skySpeed,
+                wetWorld, wetIntensity, wetPuddles, wetRipples, wetTint,
+                fog, fogColor, fogRange,
+                atmoGlow, saturation,
+                effects
+        );
     }
 
     @Override
@@ -105,16 +146,24 @@ public class Ambience extends ModuleStructure {
         if (effects.isSelected("Размытие скорости")) flags |= 1;
         if (effects.isSelected("Низкое HP")) flags |= 2;
         if (effects.isSelected("Свечение")) flags |= 4;
+        if (wetWorld.isValue()) flags |= 8;
         boolean skyOn = skyOn();
-        if (!skyOn && flags == 0) return;
+        boolean hasAtmo = atmoGlow.getValue() > 0.01f || Math.abs(saturation.getValue() - 1.0f) > 0.01f;
+        if (!skyOn && flags == 0 && !hasAtmo) return;
         AtmosphereRenderer.getInstance().render(
                 skyColor.getColorNoAlpha(),
                 skyOn ? skyStrength.getValue() : 0f,
                 0f,
                 skyOn ? skyStyle() : -1f,
                 0f,
-                1f,
-                flags
+                skySpeed.getValue(),
+                flags,
+                wetWorld.isValue() ? wetIntensity.getValue() : 0f,
+                wetPuddles.getValue(),
+                wetRipples.isValue(),
+                atmoGlow.getValue(),
+                wetTint.getColorNoAlpha(),
+                saturation.getValue()
         );
     }
 

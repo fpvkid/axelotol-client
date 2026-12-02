@@ -34,6 +34,11 @@ public class AtmosphereRenderer {
     }
 
     public void render(int tint, float strength, float blur, float shaderStyle, float presetStyle, float speed, int effectFlags) {
+        render(tint, strength, blur, shaderStyle, presetStyle, speed, effectFlags, 0f, 0f, false, 0f, 0xFF88CCFF, 1.0f);
+    }
+
+    public void render(int tint, float strength, float blur, float shaderStyle, float presetStyle, float speed, int effectFlags,
+                       float wetIntensity, float wetPuddles, boolean wetRipples, float atmoGlow, int wetTint, float saturation) {
         var submersion = client.gameRenderer.getCamera().getSubmersionType();
         if (submersion == net.minecraft.block.enums.CameraSubmersionType.WATER
                 || submersion == net.minecraft.block.enums.CameraSubmersionType.LAVA
@@ -70,19 +75,20 @@ public class AtmosphereRenderer {
             activeFlags &= ~2;
         }
         boolean hasSky = shaderStyle >= 0f && strength > 0f;
-        if (!hasSky && activeFlags == 0) return;
+        boolean hasPost = activeFlags != 0 || atmoGlow > 0.01f || Math.abs(saturation - 1.0f) > 0.01f;
+        if (!hasSky && !hasPost) return;
 
         Framebuffer framebuffer = client.getFramebuffer();
         if (framebuffer == null || framebuffer.getColorAttachment() == null || framebuffer.getDepthAttachmentView() == null) return;
         ensure(framebuffer.getColorAttachment().getWidth(0), framebuffer.getColorAttachment().getHeight(0));
         CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
-        if (activeFlags != 0) encoder.copyTextureToTexture(
+        if (hasPost) encoder.copyTextureToTexture(
                 framebuffer.getColorAttachment(),
                 sceneTexture,
                 0, 0, 0, 0, 0,
                 width, height
         );
-        if (hasSky) {
+        if (hasSky || (activeFlags & 8) != 0) {
             encoder.copyTextureToTexture(framebuffer.getDepthAttachment(), depthTexture, 0, 0, 0, 0, 0, width, height);
         }
         float time = (System.nanoTime() - START) / 1_000_000_000.0F;
@@ -113,7 +119,13 @@ public class AtmosphereRenderer {
                 fov,
                 playerSpeed,
                 playerHealth,
-                activeFlags
+                activeFlags,
+                wetIntensity,
+                wetPuddles,
+                wetRipples ? 1.0f : 0.0f,
+                atmoGlow,
+                wetTint,
+                saturation
         );
     }
 

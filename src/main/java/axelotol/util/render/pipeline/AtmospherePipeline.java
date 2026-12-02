@@ -54,7 +54,7 @@ public class AtmospherePipeline {
                     .build()
     );
 
-    private static final int BUFFER_SIZE = 96;
+    private static final int BUFFER_SIZE = 128;
 
     UboRing uniformRing;
     ByteBuffer dataBuffer;
@@ -63,17 +63,20 @@ public class AtmospherePipeline {
                        int width, int height, float time, float blur, int tint, float strength,
                        float shaderStyle, float presetStyle, float speed,
                        org.joml.Vector3f forward, org.joml.Vector3f right, org.joml.Vector3f up, float fov,
-                       float playerSpeed, float playerHealth, float effectsOn) {
+                       float playerSpeed, float playerHealth, float effectsOn,
+                       float wetIntensity, float wetPuddles, float wetRipples, float atmoGlow,
+                       int wetTint, float saturation) {
         ensureInitialized();
-        prepare(width, height, time, blur, tint, strength, shaderStyle, presetStyle, speed, forward, right, up, fov, playerSpeed, playerHealth, effectsOn);
+        prepare(width, height, time, blur, tint, strength, shaderStyle, presetStyle, speed, forward, right, up, fov,
+                playerSpeed, playerHealth, effectsOn, wetIntensity, wetPuddles, wetRipples, atmoGlow, wetTint, saturation);
         CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
         GpuBufferSlice uniformBuffer = uniformRing.write(dataBuffer);
         GpuSampler linear = RenderSystem.getSamplerCache().get(FilterMode.LINEAR);
         GpuSampler nearest = RenderSystem.getSamplerCache().get(FilterMode.NEAREST);
 
         try (RenderPass pass = encoder.createRenderPass(() -> "axelotol:atmosphere", target, OptionalInt.empty())) {
-            pass.setPipeline(effectsOn == 0f ? SKY_PIPELINE : PIPELINE);
-            if (effectsOn != 0f) pass.bindTexture("SceneSampler", scene, linear);
+            pass.setPipeline(effectsOn == 0f && atmoGlow <= 0.01f && Math.abs(saturation - 1f) <= 0.01f ? SKY_PIPELINE : PIPELINE);
+            if (effectsOn != 0f || atmoGlow > 0.01f || Math.abs(saturation - 1f) > 0.01f) pass.bindTexture("SceneSampler", scene, linear);
             pass.bindTexture("DepthSampler", depth, nearest);
             pass.setUniform("AtmosphereData", uniformBuffer);
             pass.draw(0, 6);
@@ -89,7 +92,9 @@ public class AtmospherePipeline {
     private void prepare(int width, int height, float time, float blur, int tint, float strength,
                          float shaderStyle, float presetStyle, float speed,
                          org.joml.Vector3f forward, org.joml.Vector3f right, org.joml.Vector3f up, float fov,
-                         float playerSpeed, float playerHealth, float effectsOn) {
+                         float playerSpeed, float playerHealth, float effectsOn,
+                         float wetIntensity, float wetPuddles, float wetRipples, float atmoGlow,
+                         int wetTint, float saturation) {
         dataBuffer.clear();
         dataBuffer.putFloat(width).putFloat(height).putFloat(time).putFloat(blur);
         dataBuffer.putFloat((tint >> 16 & 255) / 255.0F);
@@ -100,6 +105,11 @@ public class AtmospherePipeline {
         dataBuffer.putFloat(forward.x).putFloat(forward.y).putFloat(forward.z).putFloat(fov);
         dataBuffer.putFloat(right.x).putFloat(right.y).putFloat(right.z).putFloat(playerHealth);
         dataBuffer.putFloat(up.x).putFloat(up.y).putFloat(up.z).putFloat(effectsOn);
+        dataBuffer.putFloat(wetIntensity).putFloat(wetPuddles).putFloat(wetRipples).putFloat(atmoGlow);
+        dataBuffer.putFloat((wetTint >> 16 & 255) / 255.0F);
+        dataBuffer.putFloat((wetTint >> 8 & 255) / 255.0F);
+        dataBuffer.putFloat((wetTint & 255) / 255.0F);
+        dataBuffer.putFloat(saturation);
         dataBuffer.flip();
     }
 

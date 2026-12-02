@@ -18,6 +18,8 @@ layout(std140) uniform AtmosphereData {
     vec4 uForward;
     vec4 uRight;
     vec4 uUp;
+    vec4 wetData; // x = wetIntensity, y = wetPuddles, z = wetRipples, w = atmoGlow
+    vec4 wetTint; // rgb = wet reflection tint, a = saturation
 };
 
 float hash31(vec3 p) {
@@ -241,6 +243,60 @@ void main() {
     if (flagOn(flags, 4.0)) {
         vec3 b = sampleBlur(texCoord, 2.5);
         color += b * smoothstep(0.72, 0.95, dot(b, vec3(0.2126, 0.7152, 0.0722))) * 0.35;
+    }
+
+    if (flagOn(flags, 8.0) && wetData.x > 0.01 && sky < 0.5) {
+        float depthVal = texture(DepthSampler, texCoord).r;
+        // Reconstruct view-space distance (standard MC near=0.05, far~384)
+        float zNear = 0.05;
+        float zFar = 384.0;
+        float linearDist = (zNear * zFar) / max(zFar - depthVal * (zFar - zNear), 0.0001);
+        if (linearDist < 96.0) {
+            vec3 ray = worldRay();
+            vec3 relPos = ray * linearDist;
+            vec3 nrm = normalize(cross(dFdx(relPos), dFdy(relPos)));
+            float upMask = smoothstep(0.55, 0.88, abs(nrm.y));
+            float distFade = 1.0 - smoothstep(42.0, 96.0, linearDist);
+            if (upMask > 0.01 && distFade > 0.01) {
+                float pScale = 0.28;
+                float pNoise = fbm3(vec3(relPos.xz * pScale, 1.7));
+                float puddle = smoothstep(0.68 - wetData.y * 0.38, 0.82 - wetData.y * 0.25, pNoise);
+                float wet = clamp(wetData.x, 0.0, 1.0) * upMask * distFade;
+
+                // Wet surfaces are slightly darker and richer
+                color *= 1.0 - wet * (0.14 + 0.16 * puddle);
+
+                // Animated rain ripples inside puddles
+                float ripple = 0.0;
+                if (wetData.z > 0.5 && puddle > 0.15) {
+                    vec2 cell = floor(relPos.xz * 1.4);
+                    vec2 fuv = fract(relPos.xz * 1.4) - 0.5;
+                    float h = hash21(cell);
+                    float phase = fract(resolution.z * (0.55 + h * 0.35) + h * 17.0);
+                    float rad = length(fuv) - phase * 0.48;
+                    ripple = exp(-abs(rad) * 32.0) * (1.0 - phase) * step(0.45, h);
+                }
+
+                vec3 reflDir = reflect(ray, normalize(vec3(ripple * 0.18, 1.0, ripple * 0.18)));
+                float fresnel = pow(1.0 - max(dot(-ray, vec3(0.0, 1.0, 0.0)), 0.0), 3.0);
+                vec3 skyRefl = mix(wetTint.rgb, tint.rgb, 0.35) * (0.45 + 0.55 * clamp(reflDir.y, 0.0, 1.0));
+                float sheen = (0.18 + 0.62 * puddle) * (0.25 + 0.75 * fresnel) * wet;
+                color = mix(color, skyRefl, clamp(sheen, 0.0, 0.68));
+                color += wetTint.rgb * ripple * 0.35 * wet * puddle;
+            }
+        }
+    }
+
+    if (wetData.w > 0.01) {
+        vec3 d = worldRay();
+        float horizon = exp(-abs(d.y) * 5.5);
+        color += mix(tint.rgb, wetTint.rgb, 0.3) * horizon * wetData.w * 0.18;
+    }
+
+    float sat = wetTint.a;
+    if (abs(sat - 1.0) > 0.01) {
+        float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
+        color = mix(vec3(luma), color, sat);
     }
 
     color += (hash21(gl_FragCoord.xy) - 0.5) * (1.0 / 255.0);

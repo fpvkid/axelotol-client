@@ -223,6 +223,7 @@ public abstract class GameRendererMixin {
                 () -> original.call(instance, tickCounter),
                 () -> axelotol$renderNativeHand(tickCounter)
         );
+        axelotol.util.render.shader.MotionBlurRenderer.getInstance().render(this.client);
     }
 
     @Unique

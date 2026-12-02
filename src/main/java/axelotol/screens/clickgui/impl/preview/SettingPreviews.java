@@ -32,6 +32,7 @@ public final class SettingPreviews {
         register("питомцы", new CosmeticPreview());
         register("armorshader", new ArmorShaderPreview());
         register("tnttimer", new TntTimerPreview());
+        register("ambience", new AmbiencePreview());
     }
 
     private SettingPreviews() {

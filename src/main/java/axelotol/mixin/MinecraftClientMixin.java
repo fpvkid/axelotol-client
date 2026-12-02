@@ -134,6 +134,7 @@ public abstract class MinecraftClientMixin {
     private void onDisconnect(Screen screen, boolean transferring, CallbackInfo info) {
         authDisconnecting = false;
         axelotol.util.render.shader.FrameGenRenderer.getInstance().resetHistory();
+        axelotol.util.render.shader.MotionBlurRenderer.getInstance().invalidate();
         axelotol.util.render.item.ItemBoxes.clear();
         axelotol.util.render.font.VanillaLines.clear();
         ClickGui.INSTANCE.forceClose();
@@ -345,6 +346,7 @@ public abstract class MinecraftClientMixin {
     private void dropMeshes(CallbackInfoReturnable<java.util.concurrent.CompletableFuture<Void>> cir) {
         axelotol.util.render.shader.GlassHandsRenderer.resetTrail();
         axelotol.util.render.shader.FrameGenRenderer.getInstance().resetHistory();
+        axelotol.util.render.shader.MotionBlurRenderer.getInstance().invalidate();
         axelotol.modules.impl.render.opt.CullEngine.clear();
         axelotol.util.render.item.ItemBoxes.clear();
         axelotol.util.render.font.VanillaLines.clear();

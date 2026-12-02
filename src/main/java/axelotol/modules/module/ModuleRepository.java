@@ -150,7 +150,8 @@ public class ModuleRepository {
             WardenESP.class,
             Duplicate.class,
             Macros.class,
-            AutoSell.class
+            AutoSell.class,
+            MotionBlur.class
     );
 
     static final List<Class<? extends ModuleStructure>> HIDDEN_MODULES = List.of(
