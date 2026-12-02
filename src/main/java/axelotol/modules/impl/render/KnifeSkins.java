@@ -234,11 +234,12 @@ public class KnifeSkins extends ModuleStructure {
         RenderLayer layer = RenderLayers.entityCutout(model.getTexture());
         final String finalAnim = animToPlay;
         final float finalTime = animTimeSec;
+        final boolean mirrorWinding = arm == Arm.LEFT;
         queue.submitCustom(matrices, layer, (entry, consumer) -> {
             MatrixStack local = new MatrixStack();
             local.peek().getPositionMatrix().set(entry.getPositionMatrix());
             local.peek().getNormalMatrix().set(entry.getNormalMatrix());
-            model.render(local, consumer, light, finalAnim, finalTime, SKIP_HAND_BONES);
+            model.render(local, consumer, light, finalAnim, finalTime, SKIP_HAND_BONES, mirrorWinding);
         });
         matrices.pop();
     }

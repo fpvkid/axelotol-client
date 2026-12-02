@@ -193,15 +193,20 @@ public final class EvoGeoModel {
 
     public void render(MatrixStack matrices, VertexConsumer consumer, int light,
                        String animName, float animTimeSec, Set<String> skipBones) {
+        render(matrices, consumer, light, animName, animTimeSec, skipBones, false);
+    }
+
+    public void render(MatrixStack matrices, VertexConsumer consumer, int light,
+                       String animName, float animTimeSec, Set<String> skipBones, boolean mirrorWinding) {
         Animation anim = animName != null ? animations.get(animName) : null;
         float t = anim != null && anim.length > 0f ? (animTimeSec % anim.length) : 0f;
         for (Bone root : roots) {
-            renderBone(matrices, consumer, light, root, anim, t, skipBones);
+            renderBone(matrices, consumer, light, root, anim, t, skipBones, mirrorWinding);
         }
     }
 
     private void renderBone(MatrixStack matrices, VertexConsumer consumer, int light,
-                            Bone bone, Animation anim, float t, Set<String> skipBones) {
+                            Bone bone, Animation anim, float t, Set<String> skipBones, boolean mirrorWinding) {
         if (skipBones != null && skipBones.contains(bone.name)) return;
 
         matrices.push();
@@ -239,17 +244,17 @@ public final class EvoGeoModel {
         matrices.translate(-px, -py, -pz);
 
         for (Cube cube : bone.cubes) {
-            renderCube(matrices, consumer, light, cube);
+            renderCube(matrices, consumer, light, cube, mirrorWinding);
         }
 
         for (Bone child : bone.children) {
-            renderBone(matrices, consumer, light, child, anim, t, skipBones);
+            renderBone(matrices, consumer, light, child, anim, t, skipBones, mirrorWinding);
         }
 
         matrices.pop();
     }
 
-    private void renderCube(MatrixStack matrices, VertexConsumer consumer, int light, Cube cube) {
+    private void renderCube(MatrixStack matrices, VertexConsumer consumer, int light, Cube cube, boolean mirrorWinding) {
         if (cube.hasLocalTransform) {
             matrices.push();
             float cpx = cube.pivot[0] / 16f;
@@ -265,7 +270,8 @@ public final class EvoGeoModel {
         MatrixStack.Entry entry = matrices.peek();
         for (int i = 0; i < cube.quads.length; i += 32) {
             for (int v = 0; v < 4; v++) {
-                int off = i + v * 8;
+                int idx = mirrorWinding ? (3 - v) : v;
+                int off = i + idx * 8;
                 consumer.vertex(entry, cube.quads[off], cube.quads[off + 1], cube.quads[off + 2])
                         .color(255, 255, 255, 255)
                         .texture(cube.quads[off + 3], cube.quads[off + 4])

@@ -217,7 +217,7 @@ vec3 blackHole(vec3 d, vec3 base, float t) {
     float r = length(p);
     float dr = length(dp);
     float ang = atan(dp.y, dp.x) - t * 0.45 + 1.8 / (dr + 0.12);
-    float swirl = fbm(vec2(ang * 2.5, dr * 10.0 - t * 0.8));
+    float swirl = fbm3(vec3(ang * 1.8, dr * 8.0, t * 0.35));
     float discMask = smoothstep(0.075, 0.115, dr) * exp(-max(0.0, dr - 0.10) * 6.2);
     vec3 discCol = mix(base * 1.4 + vec3(0.3, 0.15, 0.05), vec3(1.0, 0.75, 0.35), clamp(swirl * 1.2, 0.0, 1.0));
     col += discCol * discMask * (0.65 + 0.75 * swirl) * 1.65;
@@ -238,16 +238,16 @@ vec3 endBeams(vec3 d, vec3 base, float t) {
     float beam1 = pow(max(0.0, sin(az * 6.0 + t * 0.45) * 0.5 + 0.5), 6.0);
     float beam2 = pow(max(0.0, sin(az * 11.0 - t * 0.65 + 1.7) * 0.5 + 0.5), 8.0);
     float verticalFade = smoothstep(-0.05, 0.25, d.y) * smoothstep(0.95, 0.2, d.y);
-    float n = fbm(vec2(az * 3.0, d.y * 4.0 - t * 0.3));
+    float n = fbm3(vec3(az * 2.2, d.y * 3.5, t * 0.2));
     vec3 beamCol = mix(base * 1.3 + vec3(0.25, 0.05, 0.5), vec3(0.45, 0.85, 1.0), beam2);
     col += beamCol * (beam1 * 0.65 + beam2 * 0.85) * verticalFade * (0.6 + 0.6 * n);
-    col += stars(d, t * 0.2, 1.0) * 0.8;
+    col += vec3(0.85, 0.9, 1.0) * stars(d, 0.018, t) * 0.8;
     return clamp(col, 0.0, 1.0);
 }
 
 vec3 starfall(vec3 d, vec3 base, float t) {
     vec3 col = mix(vec3(0.01, 0.015, 0.04), base * 0.16, smoothstep(-0.1, 0.6, d.y));
-    col += stars(d, t * 0.25, 1.15);
+    col += vec3(0.85, 0.92, 1.0) * stars(d, 0.025, t);
     if (d.y > -0.05) {
         vec2 uv = vec2(atan(d.z, d.x) * 2.2, d.y * 3.5);
         for (int i = 0; i < 4; i++) {
