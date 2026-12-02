@@ -102,7 +102,7 @@ public final class MacrosPage {
         if (Ui.hit(mouseX, mouseY, createX, createY, createW, createH)) {
             MinecraftClient mc = MinecraftClient.getInstance();
             if (mc != null) {
-                mc.setScreen(new MacroCreateScreen(ClickGui.INSTANCE, () -> {
+                mc.setScreen(new MacroCreateScreen(mc.currentScreen, () -> {
                     Macros m = Instance.get(Macros.class);
                     if (m != null) m.refreshMacroList(false);
                 }));
@@ -130,7 +130,7 @@ public final class MacrosPage {
                     || Ui.hit(mouseX, mouseY, listStartX, curY, listWidth, cardH)) {
                 MinecraftClient mc = MinecraftClient.getInstance();
                 if (mc != null) {
-                    mc.setScreen(new MacroCreateScreen(ClickGui.INSTANCE, macro, () -> {
+                    mc.setScreen(new MacroCreateScreen(mc.currentScreen, macro, () -> {
                         Macros m = Instance.get(Macros.class);
                         if (m != null) m.refreshMacroList(false);
                     }));

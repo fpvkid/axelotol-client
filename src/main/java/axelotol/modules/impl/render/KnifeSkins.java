@@ -124,6 +124,7 @@ public class KnifeSkins extends ModuleStructure {
     private int soundIndex;
     private String soundAnimKey = "";
     private long soundAnimStartMs;
+    private long lastSoundPlayMs;
     private float prevSwing;
     private int meleeVariant;
     private int lastHotbarSlot = -1;
@@ -167,10 +168,21 @@ public class KnifeSkins extends ModuleStructure {
     }
 
     public boolean shouldReplace(Hand hand, ItemStack stack) {
-        if (!isState() || stack == null || stack.isEmpty()) return false;
-        if ("Нет".equals(knife.getSelected())) return false;
-        if (!onlySwords.isValue()) return true;
-        return stack.isIn(ItemTags.SWORDS);
+        if (!isState() || stack == null || stack.isEmpty() || "Нет".equals(knife.getSelected())) {
+            if (hand == Hand.MAIN_HAND) {
+                lastHotbarSlot = mc != null && mc.player != null ? mc.player.getInventory().getSelectedSlot() : -1;
+                activeAnim = "static_idle";
+                soundAnimKey = "";
+            }
+            return false;
+        }
+        boolean ok = !onlySwords.isValue() || stack.isIn(ItemTags.SWORDS);
+        if (!ok && hand == Hand.MAIN_HAND) {
+            lastHotbarSlot = mc != null && mc.player != null ? mc.player.getInventory().getSelectedSlot() : -1;
+            activeAnim = "static_idle";
+            soundAnimKey = "";
+        }
+        return ok;
     }
 
     public void renderFirstPersonKnife(AbstractClientPlayerEntity player, Hand hand, float swingProgress,
@@ -179,12 +191,14 @@ public class KnifeSkins extends ModuleStructure {
         if (model == null) return;
 
         long now = System.currentTimeMillis();
-        int slot = player.getInventory().getSelectedSlot();
-        if (slot != lastHotbarSlot) {
-            lastHotbarSlot = slot;
-            if (model.hasAnimation("draw")) {
-                activeAnim = "draw";
-                animStartMs = now;
+        if (hand == Hand.MAIN_HAND) {
+            int slot = player.getInventory().getSelectedSlot();
+            if (slot != lastHotbarSlot) {
+                lastHotbarSlot = slot;
+                if (model.hasAnimation("draw")) {
+                    activeAnim = "draw";
+                    animStartMs = now;
+                }
             }
         }
 
@@ -252,10 +266,12 @@ public class KnifeSkins extends ModuleStructure {
             soundIndex = 0;
         }
         var triggers = model.getSoundEffects(animName);
+        long now = System.currentTimeMillis();
         while (soundIndex < triggers.size() && elapsedSec >= triggers.get(soundIndex).timeSec()) {
             String effect = triggers.get(soundIndex).effect();
             soundIndex++;
-            if (effect != null && !effect.isEmpty()) {
+            if (effect != null && !effect.isEmpty() && now - lastSoundPlayMs >= 110L) {
+                lastSoundPlayMs = now;
                 axelotol.util.sounds.SoundManager.playSound(
                         SoundEvent.of(Identifier.of("axelotol", effect)), 0.75f, 1.0f);
             }

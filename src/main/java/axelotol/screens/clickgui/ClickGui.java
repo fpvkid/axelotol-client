@@ -680,6 +680,9 @@ public class ClickGui extends Screen implements IMinecraft {
         for (ModuleRow row : rows.values()) row.releaseFocus();
         Screen restore = parentScreen;
         parentScreen = null;
+        if (mc.currentScreen == this) {
+            mc.setScreen(restore);
+        }
         if (restore == null) {
             lockGameCursor();
         } else {
@@ -1154,12 +1157,12 @@ public class ClickGui extends Screen implements IMinecraft {
             } else {
                 if (headIn.get() > 0.01f) renderModuleHead((int) (alpha * headIn.get()), g);
                 renderModuleGrid(context, mouseX, mouseY, alpha, g);
-                if (panelW > 0f) {
-                    float in = stage(0.22f);
-                    Render2D.pushTransform(Ui.motion() ? (1f - in) * g.scaled(12f) : 0f, 0f, 0f, 0f, 1f);
-                    renderPanel(context, mouseX, mouseY, (int) (alpha * in), g);
-                    Render2D.popTransform();
-                }
+            }
+            if (panelW > 0f) {
+                float in = stage(0.22f);
+                Render2D.pushTransform(Ui.motion() ? (1f - in) * g.scaled(12f) : 0f, 0f, 0f, 0f, 1f);
+                renderPanel(context, mouseX, mouseY, (int) (alpha * in), g);
+                Render2D.popTransform();
             }
         } else {
             manager.render(context, vw, vh, mouseX, mouseY, lastDelta, mcGuiScale(), alpha / 255f, g);
@@ -1866,7 +1869,7 @@ public class ClickGui extends Screen implements IMinecraft {
         }
         ModuleCategory page = page();
         ModuleRow current = selectedRow();
-        if (page == null && current != null && activePreview != null
+        if (panelW > 0f && current != null && activePreview != null
                 && Ui.hit(mouseX, mouseY, panelX + g.scaled(4f), panelPreviewY, panelW - g.scaled(8f), panelPreviewH)) {
             current.releaseFocus();
             releasePreview();
@@ -1877,7 +1880,7 @@ public class ClickGui extends Screen implements IMinecraft {
             }
             return true;
         }
-        if (page == null && current != null && button == 0) {
+        if (panelW > 0f && current != null && button == 0) {
             if (overReset(mouseX, mouseY, g)) {
                 current.resetSettings();
                 panelSwap.snap(0.35f);
@@ -1899,7 +1902,7 @@ public class ClickGui extends Screen implements IMinecraft {
             }
         }
 
-        if (page == null && current != null && Ui.hit(mouseX, mouseY, panelX, panelBodyY, panelW, panelBodyH)
+        if (panelW > 0f && current != null && Ui.hit(mouseX, mouseY, panelX, panelBodyY, panelW, panelBodyH)
                 && current.mouseClickedBody(mouseX, mouseY, button)) {
             return true;
         }
@@ -2033,7 +2036,7 @@ public class ClickGui extends Screen implements IMinecraft {
         ModuleRow current = selectedRow();
         float panelScrollTop = panelPreviewH > 0f ? panelPreviewY : panelBodyY;
         float panelScrollH = panelBodyY + panelBodyH - panelScrollTop;
-        if (page == null && current != null && Ui.hit(mouseX, mouseY, panelX, panelScrollTop, panelW, panelScrollH)) {
+        if (panelW > 0f && current != null && Ui.hit(mouseX, mouseY, panelX, panelScrollTop, panelW, panelScrollH)) {
             if (Ui.hit(mouseX, mouseY, panelX, panelBodyY, panelW, panelBodyH)
                     && current.mouseScrolledBody(mouseX, mouseY, vertical)) return true;
             float max = Math.max(0f, panelContentH - panelBodyH);
@@ -2301,6 +2304,9 @@ public class ClickGui extends Screen implements IMinecraft {
             search.setFocused(false);
             blockMovement();
             openAnim.setDirection(Direction.BACKWARDS).reset();
+            if (mc.currentScreen == this) {
+                mc.setScreen(parentScreen);
+            }
             if (parentScreen == null && lockCursor) lockGameCursor();
         }
     }

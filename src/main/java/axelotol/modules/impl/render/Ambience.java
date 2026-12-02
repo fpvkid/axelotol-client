@@ -37,8 +37,8 @@ public class Ambience extends ModuleStructure {
     private static final int MAX_SPLASHES = 72;
 
     SelectSetting preset = new SelectSetting("Атмосфера", "Готовые пресеты времени, погоды, неба, осадков и WetWorld")
-            .value("Своя", "Дюна", "Метель", "Ветряно", "Сакура", "Ночной неон", "Золотой закат", "Кибер-дождь", "Затмение",
-                    "Кровавая луна", "Глубокий космос", "Ретро VHS", "Изумрудная аврора")
+            .value("Своя", "Дюна", "Метель", "Ветряно", "Сакура", "Ночной неон", "Золотой закат", "Затмение",
+                    "Чёрная дыра", "Энд-лучи", "Звездопад", "Глубокий космос", "Изумрудная аврора")
             .selected("Своя");
 
     SelectSetting time = new SelectSetting("Время", "Подмена времени суток на клиенте")
@@ -69,7 +69,7 @@ public class Ambience extends ModuleStructure {
             .visible(() -> !particlesMode.isSelected(OFF));
 
     SelectSetting sky = new SelectSetting("Небо", "Шейдер неба поверх мира")
-            .value(OFF, "Аврора", "Галактика", "Синтвейв", "Затмение", "Облака", "Неон-сетка", "Кровавая луна", "Космос", "Чёрная дыра", "Энд-лучи", "Звездопад")
+            .value(OFF, "Аврора", "Галактика", "Затмение", "Облака", "Космос", "Чёрная дыра", "Энд-лучи", "Звездопад")
             .selected(OFF);
 
     ColorSetting skyColor = new ColorSetting("Цвет", "Основной оттенок шейдера")
@@ -132,7 +132,7 @@ public class Ambience extends ModuleStructure {
             .setValue(1.05F);
 
     MultiSelectSetting effects = new MultiSelectSetting("Эффекты", "Не-ванильные GPU пост-эффекты экрана")
-            .value("Размытие скорости", "Низкое HP", "Виньетка", "Хроматика", "VHS / Ретро", "Лучи света", "Зернистость");
+            .value("Размытие скорости", "Виньетка", "Лучи света");
 
     final GroupSetting worldGroup = new GroupSetting("Мир и Небо", "Время, погода и шейдер неба").setValue(true);
     final GroupSetting windGroup = new GroupSetting("Осадки и Ветер", "Метель, сакура, листья и песчаная буря").setValue(false);
@@ -569,24 +569,22 @@ public class Ambience extends ModuleStructure {
                     atmoGlow.setValue(0.65F);
                     saturation.setValue(1.18F);
                 }
-                case "Кибер-дождь" -> {
+                case "Чёрная дыра" -> {
                     time.selected("Полночь");
-                    weather.selected("Гроза");
+                    weather.selected("Ясно");
                     particlesMode.selected(OFF);
-                    sky.selected("Синтвейв");
-                    skyColor.setColor(0xFFFF3E9D);
-                    skyStrength.setValue(0.85F);
-                    skySpeed.setValue(1.1F);
-                    wetWorld.setValue(true);
-                    wetIntensity.setValue(0.85F);
-                    wetPuddles.setValue(0.75F);
-                    wetRipples.setValue(true);
-                    wetTint.setColor(0xFFFF4DA6);
+                    sky.selected("Чёрная дыра");
+                    skyColor.setColor(0xFFFF9848);
+                    skyStrength.setValue(1.0F);
+                    skySpeed.setValue(1.0F);
+                    wetWorld.setValue(false);
                     fog.setValue(true);
-                    fogColor.setColor(0xFF20183A);
-                    fogRange.setValue(130F);
-                    atmoGlow.setValue(0.50F);
-                    saturation.setValue(1.25F);
+                    fogColor.setColor(0xFF141020);
+                    fogRange.setValue(180F);
+                    atmoGlow.setValue(0.45F);
+                    saturation.setValue(1.18F);
+                    bloom.setValue(0.65F);
+                    effects.selected("Лучи света", "Виньетка");
                 }
                 case "Затмение" -> {
                     time.selected("Полночь");
@@ -602,28 +600,28 @@ public class Ambience extends ModuleStructure {
                     fogRange.setValue(140F);
                     atmoGlow.setValue(0.40F);
                     saturation.setValue(1.10F);
-                    effects.selected("Виньетка", "Зернистость");
+                    effects.selected("Виньетка");
                 }
-                case "Кровавая луна" -> {
+                case "Энд-лучи" -> {
                     time.selected("Полночь");
                     weather.selected("Ясно");
                     particlesMode.selected(OFF);
-                    sky.selected("Кровавая луна");
-                    skyColor.setColor(0xFFFF2A45);
+                    sky.selected("Энд-лучи");
+                    skyColor.setColor(0xFF9C5CFF);
                     skyStrength.setValue(0.95F);
                     skySpeed.setValue(1.0F);
                     wetWorld.setValue(true);
-                    wetIntensity.setValue(0.55F);
+                    wetIntensity.setValue(0.50F);
                     wetPuddles.setValue(0.45F);
                     wetRipples.setValue(false);
-                    wetTint.setColor(0xFFFF3855);
+                    wetTint.setColor(0xFF8C66FF);
                     fog.setValue(true);
-                    fogColor.setColor(0xFF420A14);
-                    fogRange.setValue(120F);
-                    atmoGlow.setValue(0.55F);
+                    fogColor.setColor(0xFF180D30);
+                    fogRange.setValue(160F);
+                    atmoGlow.setValue(0.50F);
                     saturation.setValue(1.18F);
                     bloom.setValue(0.65F);
-                    effects.selected("Виньетка", "Зернистость");
+                    effects.selected("Лучи света");
                 }
                 case "Глубокий космос" -> {
                     time.selected("Полночь");
@@ -642,21 +640,22 @@ public class Ambience extends ModuleStructure {
                     bloom.setValue(0.75F);
                     effects.selected("Лучи света");
                 }
-                case "Ретро VHS" -> {
-                    time.selected("Закат");
+                case "Звездопад" -> {
+                    time.selected("Полночь");
                     weather.selected("Ясно");
                     particlesMode.selected(OFF);
-                    sky.selected("Синтвейв");
-                    skyColor.setColor(0xFFFF4090);
-                    skyStrength.setValue(0.90F);
+                    sky.selected("Звездопад");
+                    skyColor.setColor(0xFF66B2FF);
+                    skyStrength.setValue(0.95F);
                     skySpeed.setValue(1.05F);
                     wetWorld.setValue(false);
                     fog.setValue(true);
-                    fogColor.setColor(0xFF3E1C4A);
-                    fogRange.setValue(150F);
-                    atmoGlow.setValue(0.45F);
-                    saturation.setValue(1.25F);
-                    effects.selected("VHS / Ретро", "Хроматика", "Виньетка", "Зернистость");
+                    fogColor.setColor(0xFF101830);
+                    fogRange.setValue(175F);
+                    atmoGlow.setValue(0.42F);
+                    saturation.setValue(1.15F);
+                    bloom.setValue(0.55F);
+                    effects.selected("Виньетка");
                 }
                 case "Изумрудная аврора" -> {
                     time.selected("Полночь");
