@@ -72,6 +72,48 @@ public class ChunkAnimator extends ModuleStructure {
         activeSinceNs = System.nanoTime();
     }
 
+    public double[] computeOffset(int ox, int oy, int oz, double camX, double camY, double camZ) {
+        if (!isState()) return null;
+        long now = System.nanoTime();
+        long key = ((long) ox & 0xFFFFFL) | (((long) oy & 0xFFFL) << 20) | (((long) oz & 0xFFFFFL) << 32);
+        if (now - activeSinceNs < 250_000_000L) {
+            seenSections.putIfAbsent(key, now - (long) (duration.getValue() * 1_000_000_000L));
+            return null;
+        }
+
+        long firstSeen = seenSections.get(key);
+        if (firstSeen == -1L) {
+            seenSections.put(key, now);
+            firstSeen = now;
+        }
+
+        double durNs = Math.max(0.05, duration.getValue()) * 1_000_000_000.0;
+        double t = (now - firstSeen) / durNs;
+        if (t >= 1.0) {
+            return null;
+        }
+        t = Math.max(0.0, t);
+        double ease = 1.0 - Math.pow(2.0, -10.0 * t);
+        double inv = 1.0 - ease;
+        double dist = distance.getValue() * inv;
+
+        String m = mode.getSelected();
+        if ("Сверху".equals(m)) {
+            return new double[]{0.0, dist, 0.0};
+        } else if ("Горизонт".equals(m) || "От камеры".equals(m)) {
+            double cx = ox + 32.0 - camX;
+            double cz = oz + 32.0 - camZ;
+            double len = Math.hypot(cx, cz);
+            if (len > 1e-3) {
+                double dx = (cx / len) * dist;
+                double dz = (cz / len) * dist;
+                double dy = "От камеры".equals(m) ? -dist * 0.45 : 0.0;
+                return new double[]{dx, dy, dz};
+            }
+        }
+        return new double[]{0.0, -dist, 0.0};
+    }
+
     public Matrix4fc transformChunkMatrix(Matrix4fc base, long sectionPos, BlockPos origin,
                                           double camX, double camY, double camZ) {
         if (!isState()) return base;

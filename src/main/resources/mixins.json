@@ -57,6 +57,7 @@
     "VulkanPassMixin",
     "VulkanPipelineStateMixin",
     "VulkanRenderRegionMixin",
+    "VulkanDrawBuffersMixin",
     "LeavesBlockMixin",
     "SpriteAtlasTextureMixin",
     "SwapChainMixin",
