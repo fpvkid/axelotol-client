@@ -7,6 +7,8 @@ layout(std140) uniform AtmosphereData {
     vec4 uForward;
     vec4 uRight;
     vec4 uUp;
+    vec4 wetData;
+    vec4 wetTint;
 };
 
 out vec2 texCoord;

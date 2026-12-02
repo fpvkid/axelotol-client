@@ -576,6 +576,20 @@ public class Render2D {
                         com.mojang.blaze3d.textures.FilterMode.LINEAR);
     }
 
+    public static void drawGpuTexture(com.mojang.blaze3d.textures.GpuTexture gpuTexture,
+                                      float x, float y, float width, float height,
+                                      float radius, int alpha) {
+        if (gpuTexture == null) return;
+        float[] radii = {radius, radius, radius, radius};
+        int c = (Math.max(0, Math.min(255, alpha)) << 24) | 0x00FFFFFF;
+        int[] colors = {c, c, c, c};
+        core().getTexturePipeline().drawGpuTexture(
+                gpuTexture, tx(x), ty(y), width * zoom, height * zoom,
+                0f, 0f, 1f, 1f, colors, radii, 0.5f,
+                com.mojang.blaze3d.textures.FilterMode.LINEAR
+        );
+    }
+
     public static void drawTexture(DrawContext context, Identifier id,
                                    float x, float y, float width, float height,
                                    float u, float v, float regionWidth, float regionHeight,

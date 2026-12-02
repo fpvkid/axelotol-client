@@ -27,7 +27,7 @@ public final class MotionBlurPipeline {
     public static final RenderPipeline PIPELINE = RenderPipelines.register(
             RenderPipeline.builder()
                     .withLocation(Identifier.of("axelotol", "pipeline/motion_blur"))
-                    .withVertexShader(Identifier.of("axelotol", "core/atmosphere"))
+                    .withVertexShader(Identifier.of("axelotol", "core/motion_blur"))
                     .withFragmentShader(Identifier.of("axelotol", "core/motion_blur"))
                     .withVertexFormat(VertexFormats.EMPTY, VertexFormat.DrawMode.TRIANGLES)
                     .withUniform("MotionBlurData", UniformType.UNIFORM_BUFFER)
@@ -57,7 +57,7 @@ public final class MotionBlurPipeline {
 
         dataBuffer.putFloat(handCutoff);
         dataBuffer.putFloat(aspect);
-        dataBuffer.putFloat(0f);
+        dataBuffer.putFloat(RenderSystem.getDevice() instanceof net.vulkanmod.render.engine.FrameUploadDevice ? 1f : 0f);
         dataBuffer.putFloat(0f);
 
         currToPrev.get(32, dataBuffer);

@@ -110,6 +110,30 @@ public class TexturePipeline {
         initialized = true;
     }
 
+    public void drawGpuTexture(GpuTexture gpuTexture, float x, float y, float width, float height,
+                               float u0, float v0, float u1, float v1,
+                               int[] colors, float[] radii, float smoothness,
+                               com.mojang.blaze3d.textures.FilterMode filter) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.getFramebuffer() == null || gpuTexture == null) return;
+        net.minecraft.client.gl.GpuSampler sampler = RenderSystem.getSamplerCache().get(
+                filter != null ? filter : com.mojang.blaze3d.textures.FilterMode.LINEAR);
+        ensureInitialized();
+        if (batchCount > 0 && (gpuTexture != batchTexture || sampler != batchSampler || smoothness != batchSmoothness)) {
+            flush();
+        }
+        if (batchCount >= MAX_BATCH) {
+            flush();
+        }
+        if (batchCount == 0) {
+            batchTexture = gpuTexture;
+            batchSampler = sampler;
+            batchSmoothness = smoothness;
+        }
+        if (!flushing) Overlap.claim(Overlap.TEXTURE, x, y, width, height);
+        appendInstance(x, y, width, height, u0, v0, u1, v1, colors, radii, 0f);
+    }
+
     public void drawTexture(Identifier textureId, float x, float y, float width, float height,
                             float u0, float v0, float u1, float v1,
                             int[] colors, float[] radii, float smoothness) {

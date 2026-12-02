@@ -30,14 +30,18 @@ void main() {
         return;
     }
 
-    vec4 clipPos = vec4(texCoord * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+    vec4 clipPos = vec4(viewCoord, depth * 2.0 - 1.0, 1.0);
     vec4 prevClip = currToPrev * clipPos;
     if (abs(prevClip.w) < 1e-4) {
         fragColor = vec4(base, 1.0);
         return;
     }
 
-    vec2 prevUv = (prevClip.xy / prevClip.w) * 0.5 + 0.5;
+    vec2 prevNdc = prevClip.xy / prevClip.w;
+    vec2 prevUv = prevNdc * 0.5 + 0.5;
+    if (extra.z > 0.5) {
+        prevUv.y = 1.0 - prevUv.y;
+    }
     vec2 vel = (prevUv - texCoord) * params.x;
 
     if (mod(floor(flags * 0.5), 2.0) >= 0.5) {

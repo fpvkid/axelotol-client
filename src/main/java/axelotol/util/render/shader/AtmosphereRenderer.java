@@ -20,6 +20,10 @@ public class AtmosphereRenderer {
     GpuTextureView sceneView;
     GpuTexture depthTexture;
     GpuTextureView depthView;
+    GpuTexture previewTexture;
+    int previewWidth;
+    int previewHeight;
+    volatile long previewRequestedUntilMs;
     int width;
     int height;
     float smoothedSpeed;
@@ -165,16 +169,53 @@ public class AtmosphereRenderer {
         pipeline = new AtmospherePipeline();
     }
 
+    public void requestPreviewCapture() {
+        previewRequestedUntilMs = System.currentTimeMillis() + 500L;
+    }
+
+    public GpuTexture getPreviewTexture() {
+        return previewTexture;
+    }
+
+    public void capturePreviewIfNeeded(Framebuffer fb) {
+        if (fb == null || fb.getColorAttachment() == null) return;
+        if (System.currentTimeMillis() > previewRequestedUntilMs) return;
+        int tw = fb.getColorAttachment().getWidth(0);
+        int th = fb.getColorAttachment().getHeight(0);
+        if (tw <= 0 || th <= 0) return;
+        if (previewTexture == null || previewWidth != tw || previewHeight != th) {
+            if (previewTexture != null) previewTexture.close();
+            previewWidth = tw;
+            previewHeight = th;
+            previewTexture = RenderSystem.getDevice().createTexture(
+                    () -> "axelotol:ambience_preview",
+                    GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
+                    TextureFormat.RGBA8,
+                    previewWidth,
+                    previewHeight,
+                    1,
+                    1
+            );
+        }
+        RenderSystem.getDevice().createCommandEncoder().copyTextureToTexture(
+                fb.getColorAttachment(), previewTexture, 0, 0, 0, 0, 0, previewWidth, previewHeight
+        );
+    }
+
     public void invalidate() {
         if (sceneView != null) sceneView.close();
         if (sceneTexture != null) sceneTexture.close();
         if (depthView != null) depthView.close();
         if (depthTexture != null) depthTexture.close();
+        if (previewTexture != null) previewTexture.close();
         if (pipeline != null) pipeline.close();
         sceneView = null;
         sceneTexture = null;
         depthView = null;
         depthTexture = null;
+        previewTexture = null;
+        previewWidth = 0;
+        previewHeight = 0;
         pipeline = null;
         width = 0;
         height = 0;
