@@ -1,23 +1,30 @@
 package axelotol.modules.impl.misc;
 
 import axelotol.events.api.EventHandler;
+import axelotol.events.impl.ChatReceivedEvent;
 import axelotol.events.impl.TickEvent;
 import axelotol.modules.module.FunctionRegister;
 import axelotol.modules.module.ModuleStructure;
 import axelotol.modules.module.category.ModuleCategory;
 import axelotol.modules.module.setting.implement.BooleanSetting;
+import axelotol.modules.module.setting.implement.GroupSetting;
 import axelotol.modules.module.setting.implement.MultiSelectSetting;
 import axelotol.modules.module.setting.implement.SelectSetting;
 import axelotol.modules.module.setting.implement.SliderSettings;
 import axelotol.modules.module.setting.implement.TextSetting;
 import axelotol.screens.hud.NotificationCenter;
-import axelotol.util.timer.TimerUtil;
 import axelotol.util.chat.HumanChatTyper;
+import axelotol.util.timer.TimerUtil;
+import net.minecraft.client.gui.screen.ingame.GenericContainerScreen;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
+import net.minecraft.item.tooltip.TooltipType;
 import net.minecraft.registry.Registries;
+import net.minecraft.screen.ScreenHandler;
+import net.minecraft.screen.slot.Slot;
 import net.minecraft.screen.slot.SlotActionType;
+import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 
 import java.util.ArrayList;
@@ -31,12 +38,33 @@ import java.util.Random;
 @FunctionRegister(
         name = "AutoSell",
         category = ModuleCategory.MISC,
-        description = "Автоматически выставляет предметы на аукцион (/ah sell) с печатью по буквам и встроенным Анти-АФК"
+        description = "Авто-продажа и перевыставление товаров на аукционе (FunTime и другие сервера)"
 )
 public class AutoSell extends ModuleStructure {
+    private static final String SRV_FUNTIME = "FunTime";
+    private static final String SRV_HOLLY = "HollyWorld";
+    private static final String SRV_REALLY = "ReallyWorld";
+    private static final String SRV_CUSTOM = "Свой";
+
     private static final String MODE_ALL = "Весь инвентарь";
     private static final String MODE_HOTBAR = "Только хотбар";
     private static final String MODE_SPECIFIC = "Конкретные предметы";
+
+    private static final String RELIST_SMART = "Умный (ФТ)";
+    private static final String RELIST_BTN = "Кнопка перевыставить";
+    private static final String RELIST_TAKE = "Забрать и продать";
+
+    private enum RelistState {
+        IDLE,
+        WAIT_MAIN_GUI,
+        WAIT_STORAGE_GUI,
+        PROCESS_STORAGE
+    }
+
+    private final SelectSetting server = new SelectSetting(
+            "Сервер",
+            "Пресет аукциона: FunTime, HollyWorld, ReallyWorld или Свой"
+    ).value(SRV_FUNTIME, SRV_HOLLY, SRV_REALLY, SRV_CUSTOM).selected(SRV_FUNTIME);
 
     private final SelectSetting sellMode = new SelectSetting(
             "Режим продажи",
@@ -46,19 +74,67 @@ public class AutoSell extends ModuleStructure {
     private final MultiSelectSetting itemSelection = createItemSelection()
             .visible(() -> sellMode.isSelected(MODE_SPECIFIC));
 
+    private final BooleanSetting includeArmor = new BooleanSetting(
+            "Продавать броню",
+            "Включает слоты надетой брони в режиме «Весь инвентарь»"
+    ).setValue(false).visible(() -> sellMode.isSelected(MODE_ALL));
+
     private final TextSetting price = new TextSetting(
             "Цена",
-            "Цена продажи для команды /ah sell <цена>"
+            "Цена продажи (подставляется вместо {price})"
     ).setText("1000");
+
+    private final TextSetting customSellCmd = new TextSetting(
+            "Команда продажи",
+            "Шаблон команды продажи ({price} = цена)"
+    ).setText("ah sell {price}").visible(() -> server.isSelected(SRV_CUSTOM));
 
     private final SliderSettings sellDelayMs = new SliderSettings(
             "Задержка продажи (мс)",
             "Пауза между выставлением предметов"
-    ).range(500, 10000).setValue(2000);
+    ).range(400, 15000).setValue(2200);
+
+    private final SliderSettings fullAhPauseSec = new SliderSettings(
+            "Пауза полного АХ (с)",
+            "Сколько ждать, если аукцион переполнен"
+    ).range(5, 120).setValue(15);
+
+    private final BooleanSetting autoRelist = new BooleanSetting(
+            "Авто-перевыставление",
+            "Периодически открывает /ah и перевыставляет/забирает истекшие товары"
+    ).setValue(true);
+
+    private final SelectSetting relistMode = new SelectSetting(
+            "Способ",
+            "Как перевыставлять товары в меню аукциона"
+    ).value(RELIST_SMART, RELIST_BTN, RELIST_TAKE)
+            .selected(RELIST_SMART)
+            .visible(autoRelist::isValue);
+
+    private final SliderSettings relistIntervalSec = new SliderSettings(
+            "Интервал /ah (с)",
+            "Как часто проверять истекшие товары"
+    ).range(15, 600).setValue(90).visible(autoRelist::isValue);
+
+    private final TextSetting customAhCmd = new TextSetting(
+            "Команда /ah",
+            "Команда открытия аукциона или хранилища"
+    ).setText("ah").visible(() -> autoRelist.isValue() && server.isSelected(SRV_CUSTOM));
+
+    private final TextSetting customStorageKeywords = new TextSetting(
+            "Кнопки меню",
+            "Ключевые слова кнопки хранилища/товаров через запятую"
+    ).setText("хранилище,мои товары,непродан,истек,expired,storage")
+            .visible(() -> autoRelist.isValue() && server.isSelected(SRV_CUSTOM));
+
+    private final SliderSettings guiClickDelayMs = new SliderSettings(
+            "Задержка в GUI (мс)",
+            "Пауза между кликами внутри меню аукциона"
+    ).range(150, 1500).setValue(350).visible(autoRelist::isValue);
 
     private final BooleanSetting humanTyping = new BooleanSetting(
             "Печать по буквам",
-            "Набирает команду /ah sell по буквам в чате"
+            "Набирает команды в чате по буквам"
     ).setValue(true);
 
     private final SelectSetting typeSpeed = new SelectSetting(
@@ -67,6 +143,11 @@ public class AutoSell extends ModuleStructure {
     ).value("Медленно", "Средне", "Быстро")
             .selected("Средне")
             .visible(humanTyping::isValue);
+
+    private final SliderSettings jitterMs = new SliderSettings(
+            "Разброс (мс)",
+            "Случайное добавление к задержке для имитации человека"
+    ).range(0, 1500).setValue(350);
 
     private final BooleanSetting antiAfk = new BooleanSetting(
             "Анти-АФК",
@@ -83,32 +164,42 @@ public class AutoSell extends ModuleStructure {
             "Отключает AutoSell, когда подходящие предметы закончились"
     ).setValue(false);
 
-    private final BooleanSetting includeArmor = new BooleanSetting(
-            "Продавать броню",
-            "Включает слоты надетой брони в режиме «Весь инвентарь»"
-    ).setValue(false).visible(() -> sellMode.isSelected(MODE_ALL));
+    private final GroupSetting sellGroup = new GroupSetting(
+            "Продажа",
+            "Предметы, цена, команда и задержки выставления"
+    ).setValue(true);
+
+    private final GroupSetting relistGroup = new GroupSetting(
+            "Перевыставление",
+            "Автоматическое обновление истекших лотов на FunTime и других серверах"
+    ).setValue(true);
+
+    private final GroupSetting safetyGroup = new GroupSetting(
+            "Безопасность и АФК",
+            "Печать по буквам, рандомизация и Анти-АФК"
+    ).setValue(false);
 
     private final HumanChatTyper typer = new HumanChatTyper();
     private final TimerUtil sellTimer = new TimerUtil();
     private final TimerUtil afkTimer = new TimerUtil();
+    private final TimerUtil relistTimer = new TimerUtil();
+    private final TimerUtil guiTimer = new TimerUtil();
     private final Random random = new Random();
+
+    private RelistState relistState = RelistState.IDLE;
+    private long stateEnteredMs;
+    private long currentSellJitter;
+    private long pauseSellUntilMs;
     private int afkStep;
     private int sneakTicks;
     private int postSwapWaitTicks;
+    private int relistClicksLeft;
 
     public AutoSell() {
-        settings(
-                sellMode,
-                itemSelection,
-                price,
-                sellDelayMs,
-                humanTyping,
-                typeSpeed,
-                antiAfk,
-                antiAfkInterval,
-                autoDisable,
-                includeArmor
-        );
+        sellGroup.settings(sellMode, itemSelection, includeArmor, price, customSellCmd, sellDelayMs, fullAhPauseSec);
+        relistGroup.settings(autoRelist, relistMode, relistIntervalSec, customAhCmd, customStorageKeywords, guiClickDelayMs);
+        safetyGroup.settings(humanTyping, typeSpeed, jitterMs, antiAfk, antiAfkInterval, autoDisable);
+        settings(server, sellGroup, relistGroup, safetyGroup);
     }
 
     @Override
@@ -116,20 +207,40 @@ public class AutoSell extends ModuleStructure {
         super.activate();
         sellTimer.reset();
         afkTimer.reset();
+        relistTimer.reset();
+        guiTimer.reset();
         typer.cancel();
+        relistState = RelistState.IDLE;
+        pauseSellUntilMs = 0L;
         sneakTicks = 0;
         postSwapWaitTicks = 0;
+        relistClicksLeft = 0;
+        rollJitter();
     }
 
     @Override
     public void deactivate() {
         super.deactivate();
         typer.cancel();
+        relistState = RelistState.IDLE;
         if (mc.options != null && sneakTicks > 0) {
             mc.options.sneakKey.setPressed(false);
         }
         sneakTicks = 0;
         postSwapWaitTicks = 0;
+    }
+
+    @EventHandler
+    public void onChat(ChatReceivedEvent event) {
+        if (!isState() || event.getMessage() == null) return;
+        String msg = event.getMessage().toLowerCase(Locale.ROOT);
+        if (msg.contains("максимум") || msg.contains("лимит") || msg.contains("переполнен")
+                || msg.contains("не более") || msg.contains("слот") || msg.contains("limit") || msg.contains("too many")) {
+            pauseSellUntilMs = System.currentTimeMillis() + (long) (fullAhPauseSec.getValue() * 1000L);
+            NotificationCenter.get().info("AutoSell: АХ полон, пауза " + (int) fullAhPauseSec.getValue() + "с", 2500L);
+        } else if (msg.contains("слишком часто") || msg.contains("подождите") || msg.contains("cooldown")) {
+            pauseSellUntilMs = Math.max(pauseSellUntilMs, System.currentTimeMillis() + 3000L);
+        }
     }
 
     @EventHandler
@@ -147,11 +258,25 @@ public class AutoSell extends ModuleStructure {
             return;
         }
 
+        if (handleRelistState()) {
+            return;
+        }
+
         tickAntiAfk();
 
         if (mc.currentScreen != null) {
             return;
         }
+
+        if (autoRelist.isValue() && relistTimer.finished((long) (relistIntervalSec.getValue() * 1000L))) {
+            startRelist();
+            return;
+        }
+
+        if (System.currentTimeMillis() < pauseSellUntilMs) {
+            return;
+        }
+
         if (postSwapWaitTicks > 0) {
             postSwapWaitTicks--;
             if (postSwapWaitTicks == 0) {
@@ -159,7 +284,8 @@ public class AutoSell extends ModuleStructure {
             }
             return;
         }
-        if (!sellTimer.finished((long) sellDelayMs.getValue())) {
+
+        if (!sellTimer.finished((long) sellDelayMs.getValue() + currentSellJitter)) {
             return;
         }
 
@@ -170,7 +296,7 @@ public class AutoSell extends ModuleStructure {
 
         int targetSlot = findNextSellSlot();
         if (targetSlot < 0) {
-            if (autoDisable.isValue()) {
+            if (autoDisable.isValue() && !autoRelist.isValue()) {
                 NotificationCenter.get().info("AutoSell: подходящие предметы закончились", 2500L);
                 setState(false);
             }
@@ -200,26 +326,231 @@ public class AutoSell extends ModuleStructure {
         sendSellCommand();
     }
 
+    private void startRelist() {
+        if (mc.player == null || mc.player.networkHandler == null) return;
+        relistTimer.reset();
+        relistState = RelistState.WAIT_MAIN_GUI;
+        stateEnteredMs = System.currentTimeMillis();
+        relistClicksLeft = 18;
+        String ahCmd = resolveAhCommand();
+        if (humanTyping.isValue()) {
+            typer.start("/" + ahCmd, typeSpeed.getSelected(), () -> {
+                stateEnteredMs = System.currentTimeMillis();
+                guiTimer.reset();
+            });
+        } else {
+            mc.player.networkHandler.sendChatCommand(ahCmd);
+            guiTimer.reset();
+        }
+    }
+
+    private boolean handleRelistState() {
+        if (relistState == RelistState.IDLE) return false;
+        long now = System.currentTimeMillis();
+        if (now - stateEnteredMs > 8000L) {
+            if (mc.currentScreen instanceof GenericContainerScreen && mc.player != null) {
+                mc.player.closeHandledScreen();
+            }
+            relistState = RelistState.IDLE;
+            return false;
+        }
+
+        if (!(mc.currentScreen instanceof GenericContainerScreen screen)) {
+            return true;
+        }
+
+        if (!guiTimer.finished((long) guiClickDelayMs.getValue())) {
+            return true;
+        }
+
+        ScreenHandler handler = screen.getScreenHandler();
+        int containerSlots = Math.max(0, handler.slots.size() - 36);
+        if (containerSlots == 0) {
+            relistState = RelistState.IDLE;
+            return false;
+        }
+
+        if (relistState == RelistState.WAIT_MAIN_GUI) {
+            // На некоторых серверах /ah my сразу открывает товары (есть кнопка "перевыставить")
+            int directRelist = findSlotByKeywords(handler, 0, containerSlots,
+                    new String[]{"перевыставить вс", "перевыставить", "relist all", "relist"});
+            if (directRelist >= 0 && !relistMode.isSelected(RELIST_TAKE)) {
+                clickSlot(handler, directRelist);
+                finishRelistSoon();
+                return true;
+            }
+
+            int storageBtn = findSlotByKeywords(handler, 0, containerSlots, resolveStorageKeywords());
+            if (storageBtn >= 0) {
+                clickSlot(handler, storageBtn);
+                relistState = RelistState.WAIT_STORAGE_GUI;
+                stateEnteredMs = now;
+                guiTimer.reset();
+                return true;
+            }
+
+            // Не нашли кнопку хранилища — закрываем
+            if (mc.player != null) mc.player.closeHandledScreen();
+            relistState = RelistState.IDLE;
+            return true;
+        }
+
+        if (relistState == RelistState.WAIT_STORAGE_GUI || relistState == RelistState.PROCESS_STORAGE) {
+            relistState = RelistState.PROCESS_STORAGE;
+            if (!relistMode.isSelected(RELIST_TAKE)) {
+                int relistAll = findSlotByKeywords(handler, 0, containerSlots,
+                        new String[]{"перевыставить вс", "перевыставить", "relist all", "relist", "вернуть вс"});
+                if (relistAll >= 0) {
+                    clickSlot(handler, relistAll);
+                    NotificationCenter.get().info("AutoSell: товары перевыставлены", 2000L);
+                    finishRelistSoon();
+                    return true;
+                }
+            }
+
+            int itemSlot = findExpiredItemSlot(handler, containerSlots);
+            if (itemSlot >= 0 && relistClicksLeft > 0) {
+                relistClicksLeft--;
+                clickSlot(handler, itemSlot);
+                stateEnteredMs = now;
+                guiTimer.reset();
+                return true;
+            }
+
+            if (mc.player != null) mc.player.closeHandledScreen();
+            relistState = RelistState.IDLE;
+            sellTimer.reset();
+            return true;
+        }
+        return false;
+    }
+
+    private void finishRelistSoon() {
+        if (mc.player != null) mc.player.closeHandledScreen();
+        relistState = RelistState.IDLE;
+        sellTimer.reset();
+    }
+
+    private void clickSlot(ScreenHandler handler, int slotIndex) {
+        if (mc.interactionManager == null || mc.player == null) return;
+        mc.interactionManager.clickSlot(handler.syncId, slotIndex, 0, SlotActionType.PICKUP, mc.player);
+    }
+
+    private int findSlotByKeywords(ScreenHandler handler, int from, int to, String[] keywords) {
+        for (int i = from; i < to; i++) {
+            Slot s = handler.slots.get(i);
+            ItemStack st = s.getStack();
+            if (st.isEmpty()) continue;
+            String text = collectItemText(st);
+            for (String kw : keywords) {
+                String k = kw.trim().toLowerCase(Locale.ROOT);
+                if (!k.isEmpty() && text.contains(k)) {
+                    return i;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private int findExpiredItemSlot(ScreenHandler handler, int containerSlots) {
+        // Верхние ряды (исключая нижнюю панель навигации)
+        int limit = Math.max(0, containerSlots - 9);
+        for (int i = 0; i < limit; i++) {
+            ItemStack st = handler.slots.get(i).getStack();
+            if (st.isEmpty()) continue;
+            Item item = st.getItem();
+            if (item == Items.BARRIER || item == Items.ARROW || item.getTranslationKey().contains("stained_glass_pane")) {
+                continue;
+            }
+            String text = collectItemText(st);
+            if (text.contains("истек") || text.contains("непродан") || text.contains("забрать")
+                    || text.contains("перевыставить") || text.contains("expired") || text.contains("хранилищ")) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private String collectItemText(ItemStack stack) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(stack.getName().getString().toLowerCase(Locale.ROOT));
+        if (mc.player != null) {
+            try {
+                List<Text> tip = stack.getTooltip(Item.TooltipContext.DEFAULT, mc.player, TooltipType.BASIC);
+                for (Text t : tip) {
+                    sb.append('\n').append(t.getString().toLowerCase(Locale.ROOT));
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return sb.toString();
+    }
+
+    private String resolveAhCommand() {
+        return switch (server.getSelected()) {
+            case SRV_FUNTIME, SRV_HOLLY, SRV_REALLY -> "ah";
+            default -> {
+                String raw = customAhCmd.getText().trim();
+                if (raw.startsWith("/")) raw = raw.substring(1);
+                yield raw.isEmpty() ? "ah" : raw;
+            }
+        };
+    }
+
+    private String[] resolveStorageKeywords() {
+        return switch (server.getSelected()) {
+            case SRV_FUNTIME -> new String[]{"хранилище", "непродан", "мои товары", "ваши товары", "истек"};
+            case SRV_HOLLY -> new String[]{"мои товары", "хранилище", "истек", "непродан"};
+            case SRV_REALLY -> new String[]{"мои предметы", "мои товары", "истек", "хранилище"};
+            default -> customStorageKeywords.getText().split(",");
+        };
+    }
+
+    private String buildSellCommand(String cleanPrice) {
+        String tpl = switch (server.getSelected()) {
+            case SRV_FUNTIME, SRV_HOLLY, SRV_REALLY -> "ah sell {price}";
+            default -> {
+                String raw = customSellCmd.getText().trim();
+                if (raw.startsWith("/")) raw = raw.substring(1);
+                yield raw.isEmpty() ? "ah sell {price}" : raw;
+            }
+        };
+        if (tpl.contains("{price}")) {
+            return tpl.replace("{price}", cleanPrice);
+        }
+        return tpl + " " + cleanPrice;
+    }
+
     private void sendSellCommand() {
         if (mc.player == null || mc.player.networkHandler == null) return;
         String cleanPrice = sanitizePrice(price.getText());
         if (cleanPrice.isEmpty() || mc.player.getMainHandStack().isEmpty()) {
             sellTimer.reset();
+            rollJitter();
             return;
         }
-        String cmd = "/ah sell " + cleanPrice;
+        String cmd = buildSellCommand(cleanPrice);
         if (humanTyping.isValue()) {
-            typer.start(cmd, typeSpeed.getSelected(), sellTimer::reset);
+            typer.start("/" + cmd, typeSpeed.getSelected(), () -> {
+                sellTimer.reset();
+                rollJitter();
+            });
         } else {
-            mc.player.networkHandler.sendChatCommand("ah sell " + cleanPrice);
+            mc.player.networkHandler.sendChatCommand(cmd);
             sellTimer.reset();
+            rollJitter();
         }
     }
 
+    private void rollJitter() {
+        int j = (int) jitterMs.getValue();
+        currentSellJitter = j > 0 ? random.nextInt(j + 1) : 0L;
+    }
+
     private static int toPlayerScreenSlot(int invSlot) {
-        if (invSlot == 40) return 45; // offhand
-        if (invSlot >= 36 && invSlot <= 39) return 44 - invSlot; // armor: 39->5, 38->6, 37->7, 36->8
-        return invSlot; // main inventory 9..35
+        if (invSlot == 40) return 45;
+        if (invSlot >= 36 && invSlot <= 39) return 44 - invSlot;
+        return invSlot;
     }
 
     private void tickAntiAfk() {
