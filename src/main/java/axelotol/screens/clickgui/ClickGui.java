@@ -360,10 +360,7 @@ public class ClickGui extends Screen implements IMinecraft {
     }
 
     private static boolean utility(ModuleCategory category) {
-        for (ModuleCategory util : UTILS) {
-            if (util == category) return true;
-        }
-        return false;
+        return category == ModuleCategory.THEME;
     }
 
     private boolean favorites() {

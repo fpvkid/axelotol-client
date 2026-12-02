@@ -181,8 +181,8 @@ public class KnifeSkins extends ModuleStructure {
             }
         }
 
-        if (swingProgress > 0.01f && prevSwing <= 0.01f) {
-            meleeVariant = (meleeVariant + 1) % 3;
+        if (swingProgress > 0.01f && (prevSwing <= 0.01f || swingProgress < prevSwing - 0.1f)) {
+            meleeVariant = (meleeVariant + 1) % 2;
             String candidate = "melee_" + (meleeVariant + 1);
             activeAnim = model.hasAnimation(candidate) ? candidate : (model.hasAnimation("melee_1") ? "melee_1" : "static_idle");
             animStartMs = now;
@@ -193,7 +193,8 @@ public class KnifeSkins extends ModuleStructure {
         float animTimeSec = (now % 100_000L) / 1000.0f;
         if (playAnims.isValue()) {
             if (!"static_idle".equals(activeAnim) && !"idle".equals(activeAnim) && model.hasAnimation(activeAnim)) {
-                float elapsed = (now - animStartMs) / 1000.0f;
+                float speed = activeAnim.startsWith("melee_") ? 1.85f : 1.0f;
+                float elapsed = ((now - animStartMs) / 1000.0f) * speed;
                 float len = model.getAnimationLength(activeAnim);
                 if (elapsed < len) {
                     animToPlay = activeAnim;
