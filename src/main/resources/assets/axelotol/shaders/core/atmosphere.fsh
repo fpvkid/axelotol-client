@@ -159,6 +159,60 @@ vec3 clouds(vec3 d, vec3 base, float t) {
     return col;
 }
 
+vec3 neonGrid(vec3 d, vec3 base, float t) {
+    float h = max(d.y, 0.0);
+    vec3 top = vec3(0.02, 0.01, 0.08);
+    vec3 mid = mix(vec3(0.15, 0.03, 0.35), base * 0.55, 0.45);
+    vec3 col = mix(mid, top, smoothstep(0.0, 0.55, h));
+    vec2 g = d.xz / (h + 0.08) * 3.5 + vec2(0.0, t * 0.35);
+    vec2 line = abs(fract(g) - 0.5);
+    float grid = 1.0 - smoothstep(0.02, 0.07, min(line.x, line.y));
+    float horizonFade = exp(-h * 7.5);
+    col += mix(base, vec3(0.2, 0.95, 1.0), 0.4) * grid * horizonFade * 1.1;
+    col += base * exp(-h * 11.0) * 0.55;
+    col += vec3(0.85, 0.92, 1.0) * stars(d, 0.016, t) * smoothstep(0.12, 0.45, h);
+    return col;
+}
+
+vec3 bloodMoon(vec3 d, vec3 base, float t) {
+    float h = max(d.y, 0.0);
+    vec3 col = mix(vec3(0.18, 0.02, 0.05), vec3(0.02, 0.005, 0.02), smoothstep(0.0, 0.55, h));
+    vec3 moonDir = normalize(vec3(0.3, 0.38, 0.86));
+    float ang = acos(clamp(dot(d, moonDir), -1.0, 1.0));
+    float disc = 1.0 - smoothstep(0.11, 0.122, ang);
+    float craters = fbm3(d * 24.0);
+    vec3 moonCol = mix(vec3(0.75, 0.08, 0.12), vec3(1.0, 0.35, 0.25), craters);
+    col = mix(col, moonCol, disc);
+    col += mix(vec3(0.9, 0.08, 0.15), base, 0.25) * exp(-max(ang - 0.11, 0.0) * 6.5) * 0.75;
+    float mist = fbm3(vec3(d.xz * 2.4 + vec2(t * 0.025, 0.0), 1.3));
+    col += vec3(0.45, 0.04, 0.08) * smoothstep(0.42, 0.78, mist) * exp(-h * 3.5) * 0.65;
+    col += vec3(1.0, 0.75, 0.75) * stars(d, 0.014, t) * (1.0 - disc);
+    return col;
+}
+
+vec3 deepSpace(vec3 d, vec3 base, float t) {
+    float n1 = fbm3(d * 2.6 + vec3(t * 0.008, 0.0, -t * 0.006));
+    float n2 = fbm3(d * 5.2 - vec3(0.0, t * 0.01, t * 0.005));
+    vec3 col = vec3(0.006, 0.008, 0.024);
+    vec3 c1 = mix(vec3(0.32, 0.12, 0.78), base, 0.45);
+    vec3 c2 = mix(vec3(0.08, 0.68, 0.85), base, 0.3);
+    col += c1 * smoothstep(0.36, 0.78, n1) * 0.78;
+    col += c2 * smoothstep(0.45, 0.82, n2) * 0.52;
+    col += vec3(0.9, 0.94, 1.0) * stars(d, 0.038, t);
+    return col;
+}
+
+vec3 sampleSkyStyle(float style, vec3 d, vec3 base, float t) {
+    if (style < 0.5) return aurora(d, base, t);
+    if (style < 1.5) return galaxy(d, base, t);
+    if (style < 2.5) return synthwave(d, base, t);
+    if (style < 3.5) return eclipse(d, base, t);
+    if (style < 4.5) return clouds(d, base, t);
+    if (style < 5.5) return neonGrid(d, base, t);
+    if (style < 6.5) return bloodMoon(d, base, t);
+    return deepSpace(d, base, t);
+}
+
 #ifndef SKY_ONLY
 vec3 sampleBlur(vec2 uv, float radius) {
     vec2 s = texelSize * radius;
@@ -188,12 +242,7 @@ void main() {
     float alpha = clamp(tint.a, 0.0, 1.0) * smoothstep(-0.06, 0.1, d.y);
     if (alpha <= 0.0) discard;
     float t = resolution.z * max(params.z, 0.05);
-    vec3 color;
-    if (params.x < 0.5) color = aurora(d, tint.rgb, t);
-    else if (params.x < 1.5) color = galaxy(d, tint.rgb, t);
-    else if (params.x < 2.5) color = synthwave(d, tint.rgb, t);
-    else if (params.x < 3.5) color = eclipse(d, tint.rgb, t);
-    else color = clouds(d, tint.rgb, t);
+    vec3 color = sampleSkyStyle(params.x, d, tint.rgb, t);
     color += (hash21(gl_FragCoord.xy) - 0.5) * (1.0 / 255.0);
     fragColor = vec4(clamp(color, 0.0, 1.0), alpha);
 #else
@@ -203,50 +252,46 @@ void main() {
     float style = params.x;
     float t = resolution.z * max(params.z, 0.05);
     vec3 color = source;
+    float rawDepth = texture(DepthSampler, texCoord).r;
+    float isSky = step(0.999999, rawDepth);
     bool skyEnabled = style >= 0.0 && strength > 0.0;
-    float sky = skyEnabled ? step(0.9999999, texture(DepthSampler, texCoord).r) : 0.0;
-    bool customSky = skyEnabled && sky > 0.0;
+    bool customSky = skyEnabled && isSky > 0.5;
 
     if (customSky) {
         vec3 d = worldRay();
-        vec3 result;
-        if (style < 0.5) result = aurora(d, tint.rgb, t);
-        else if (style < 1.5) result = galaxy(d, tint.rgb, t);
-        else if (style < 2.5) result = synthwave(d, tint.rgb, t);
-        else if (style < 3.5) result = eclipse(d, tint.rgb, t);
-        else result = clouds(d, tint.rgb, t);
-        color = mix(source, result, sky * strength * smoothstep(-0.06, 0.1, d.y));
+        vec3 result = sampleSkyStyle(style, d, tint.rgb, t);
+        color = mix(source, result, isSky * strength * smoothstep(-0.06, 0.1, d.y));
     }
 
-    if (flagOn(flags, 1.0) && !customSky) {
+    if (flagOn(flags, 1.0)) {
         float amount = smoothstep(0.17, 0.38, params.w);
         if (amount > 0.002) {
-            float blurAmt = 0.03 * amount;
+            float blurAmt = 0.032 * amount;
             vec3 acc = vec3(0.0);
             for (int i = 0; i < 8; i++) {
                 float scale = 1.0 - blurAmt * (float(i) / 7.0);
                 acc += texture(SceneSampler, (texCoord - 0.5) * scale + 0.5).rgb;
             }
             vec2 c = texCoord - 0.5;
-            color = mix(color, acc / 8.0, smoothstep(0.05, 0.28, dot(c, c)) * amount);
+            color = mix(color, acc / 8.0, smoothstep(0.05, 0.28, dot(c, c)) * amount * (1.0 - isSky * 0.5));
         }
     }
-    if (flagOn(flags, 2.0) && !customSky) {
+    if (flagOn(flags, 2.0)) {
         float hp = uRight.w;
         if (hp <= 6.5) {
             float pulse = sin(resolution.z * 6.5 * (6.5 / max(hp, 1.0))) * 0.5 + 0.5;
             vec2 dist = texCoord - 0.5;
             vec2 shift = (dist / max(length(dist), 1e-5)) * (0.008 * pulse * (1.0 - hp / 6.5));
-            color.r = texture(SceneSampler, clamp(texCoord + shift, vec2(0.0), vec2(1.0))).r;
-            color.b = texture(SceneSampler, clamp(texCoord - shift, vec2(0.0), vec2(1.0))).b;
+            color.r = mix(color.r, texture(SceneSampler, clamp(texCoord + shift, vec2(0.0), vec2(1.0))).r, 1.0 - isSky * 0.6);
+            color.b = mix(color.b, texture(SceneSampler, clamp(texCoord - shift, vec2(0.0), vec2(1.0))).b, 1.0 - isSky * 0.6);
         }
     }
     if (flagOn(flags, 4.0)) {
         vec3 b = sampleBlur(texCoord, 2.5);
-        color += b * smoothstep(0.72, 0.95, dot(b, vec3(0.2126, 0.7152, 0.0722))) * 0.35;
+        color += b * smoothstep(0.70, 0.94, dot(b, vec3(0.2126, 0.7152, 0.0722))) * 0.38;
     }
 
-    if (flagOn(flags, 8.0) && wetData.x > 0.01 && sky < 0.5) {
+    if (flagOn(flags, 8.0) && wetData.x > 0.01 && isSky < 0.5) {
         float depthVal = texture(DepthSampler, texCoord).r;
         float zNear = 0.05;
         float zFar = 384.0;
@@ -303,6 +348,49 @@ void main() {
                 color += mix(vec3(0.85, 0.92, 1.0), wetTint.rgb, 0.45) * rippleRing * 0.22 * wet * puddle;
             }
         }
+    }
+
+    // Bit 32: Chromatic Aberration
+    if (flagOn(flags, 32.0)) {
+        vec2 c = texCoord - 0.5;
+        vec2 caShift = c * 0.0045;
+        color.r = mix(color.r, texture(SceneSampler, clamp(texCoord + caShift, vec2(0.001), vec2(0.999))).r, 0.75);
+        color.b = mix(color.b, texture(SceneSampler, clamp(texCoord - caShift, vec2(0.001), vec2(0.999))).b, 0.75);
+    }
+
+    // Bit 128: Radial God Rays from sky/horizon
+    if (flagOn(flags, 128.0)) {
+        vec2 rayCenter = vec2(0.5, params.y > 0.5 ? 0.28 : 0.72);
+        vec2 delta = (texCoord - rayCenter) * 0.045;
+        vec2 uv = texCoord;
+        vec3 shaft = vec3(0.0);
+        for (int i = 0; i < 6; i++) {
+            uv -= delta;
+            vec3 s = texture(SceneSampler, clamp(uv, vec2(0.001), vec2(0.999))).rgb;
+            float bright = smoothstep(0.55, 0.95, dot(s, vec3(0.299, 0.587, 0.114)));
+            shaft += s * bright;
+        }
+        color += (shaft / 6.0) * mix(tint.rgb, vec3(1.0, 0.92, 0.78), 0.5) * 0.42;
+    }
+
+    // Bit 64: VHS / Retro scanlines & warm analog grade
+    if (flagOn(flags, 64.0)) {
+        float scan = 0.94 + 0.06 * sin(gl_FragCoord.y * 1.6 + resolution.z * 8.0);
+        color *= scan;
+        color = mix(color, vec3(color.r * 1.06, color.g * 1.01, color.b * 0.94), 0.5);
+    }
+
+    // Bit 16: Cinematic Vignette
+    if (flagOn(flags, 16.0)) {
+        vec2 c = texCoord - 0.5;
+        float vig = smoothstep(0.18, 0.72, dot(c, c));
+        color *= 1.0 - vig * 0.46;
+    }
+
+    // Bit 256: Subtle Film Grain
+    if (flagOn(flags, 256.0)) {
+        float grain = hash21(gl_FragCoord.xy + fract(resolution.z * 60.0) * 100.0) - 0.5;
+        color += grain * 0.045;
     }
 
     if (wetData.w > 0.01) {
