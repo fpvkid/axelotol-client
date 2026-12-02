@@ -102,9 +102,11 @@ public final class ModuleSerializer {
         for (ModuleStructure module : repository.modules()) {
             known.add(module.getName());
             JsonObject moduleJson = JsonStore.optObject(modules, module.getName());
-            if ("AutoExplosion".equals(module.getName())) {
+            if ("CrystalAura".equals(module.getName())) {
+                known.add("AutoExplosion");
                 known.add("AutoCrystal");
                 known.add("AutoAnchor");
+                if (moduleJson == null) moduleJson = JsonStore.optObject(modules, "AutoExplosion");
                 if (moduleJson == null) moduleJson = explosion(modules);
             }
             if (moduleJson != null) {

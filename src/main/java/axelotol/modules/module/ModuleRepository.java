@@ -234,7 +234,9 @@ public class ModuleRepository {
     public ModuleStructure findByName(String name) {
         if (name == null || name.isBlank()) return null;
         String query = name.trim();
-        if (query.equalsIgnoreCase("AutoCrystal") || query.equalsIgnoreCase("AutoAnchor")) query = "AutoExplosion";
+        if (query.equalsIgnoreCase("AutoCrystal") || query.equalsIgnoreCase("AutoAnchor") || query.equalsIgnoreCase("AutoExplosion")) {
+            query = "CrystalAura";
+        }
         int hash = ModuleStructure.queryHash(query);
         ModuleStructure found = modulesByHash.get(hash);
         if (found != null) return found;

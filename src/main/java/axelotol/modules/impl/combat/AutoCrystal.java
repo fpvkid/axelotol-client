@@ -101,7 +101,7 @@ import java.util.Map;
 import java.util.Optional;
 
 @Getter
-@FunctionRegister(name = "AutoExplosion", category = ModuleCategory.COMBAT, description = "Кристаллы и якоря с расчётом урона, защитой и синхронизацией боя")
+@FunctionRegister(name = "CrystalAura", category = ModuleCategory.COMBAT, description = "Кристаллы и якоря с расчётом урона, защитой и синхронизацией боя")
 public class AutoCrystal extends ModuleStructure {
     private static final Direction[] SIDES = {Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST};
     private static final Direction[] FACES = {Direction.UP, Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST, Direction.DOWN};
