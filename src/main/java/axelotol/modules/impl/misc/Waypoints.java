@@ -156,16 +156,16 @@ public class Waypoints extends ModuleStructure {
             if (!wp.enabled() || !dim.equals(wp.dimension())) continue;
 
             int baseCol = wp.color() | 0xFF000000;
-            int fillCol = (wp.color() & 0x00FFFFFF) | 0x44000000;
-            int topCol = (wp.color() & 0x00FFFFFF) | 0x10000000;
+            int topCol = (wp.color() & 0x00FFFFFF) | 0x22000000;
             double x = wp.x();
             double y = wp.y();
             double z = wp.z();
 
-            Box beam = new Box(x - 0.18, y, z - 0.18, x + 0.18, Math.min(320.0, y + 64.0), z + 0.18);
-            Render3D.drawBox(beam, fillCol, 1.5f, false, true, false);
-            Render3D.drawLine(x, y, z, x, Math.min(320.0, y + 80.0), z, baseCol, topCol, 2.5f, false);
-            Render3D.drawCircle(x, y + 0.05, z, 0.85f, 20, baseCol, false);
+            Box beam = new Box(x - 0.25, Math.max(-64.0, y - 2.0), z - 0.25, x + 0.25, Math.min(320.0, y + 140.0), z + 0.25);
+            Render3D.drawBox(beam, baseCol, 2.0f, true, true, false);
+            Render3D.drawLine(x, y, z, x, Math.min(320.0, y + 180.0), z, baseCol, topCol, 3.0f, false);
+            Render3D.drawCircle(x, y + 0.06, z, 0.7f, 24, baseCol, false);
+            Render3D.drawCircle(x, y + 0.06, z, 1.25f, 24, (wp.color() & 0x00FFFFFF) | 0x99000000, false);
         }
     }
 

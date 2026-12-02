@@ -146,6 +146,8 @@ public final class WaypointsPage {
                         WaypointRepository.currentDimension(),
                         0xFF60CDFF, true, false, System.currentTimeMillis()
                 ));
+                axelotol.modules.impl.misc.Waypoints mod = axelotol.util.Instance.get(axelotol.modules.impl.misc.Waypoints.class);
+                if (mod != null && !mod.isState()) mod.setState(true);
             }
             return true;
         }
