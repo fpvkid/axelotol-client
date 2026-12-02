@@ -76,10 +76,6 @@ public class ChunkAnimator extends ModuleStructure {
         if (!isState()) return null;
         long now = System.nanoTime();
         long key = ((long) ox & 0xFFFFFL) | (((long) oy & 0xFFFL) << 20) | (((long) oz & 0xFFFFFL) << 32);
-        if (now - activeSinceNs < 250_000_000L) {
-            seenSections.putIfAbsent(key, now - (long) (duration.getValue() * 1_000_000_000L));
-            return null;
-        }
 
         long firstSeen = seenSections.get(key);
         if (firstSeen == -1L) {
@@ -101,8 +97,9 @@ public class ChunkAnimator extends ModuleStructure {
         if ("Сверху".equals(m)) {
             return new double[]{0.0, dist, 0.0};
         } else if ("Горизонт".equals(m) || "От камеры".equals(m)) {
+            double realCamZ = mc.player != null ? mc.player.getZ() : camZ;
             double cx = ox + 32.0 - camX;
-            double cz = oz + 32.0 - camZ;
+            double cz = oz + 32.0 - realCamZ;
             double len = Math.hypot(cx, cz);
             if (len > 1e-3) {
                 double dx = (cx / len) * dist;
