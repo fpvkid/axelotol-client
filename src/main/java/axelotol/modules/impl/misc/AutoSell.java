@@ -16,6 +16,7 @@ import axelotol.screens.hud.NotificationCenter;
 import axelotol.util.chat.HumanChatTyper;
 import axelotol.util.timer.TimerUtil;
 import net.minecraft.client.gui.screen.ingame.GenericContainerScreen;
+import net.minecraft.client.gui.screen.ingame.InventoryScreen;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
@@ -58,7 +59,8 @@ public class AutoSell extends ModuleStructure {
         IDLE,
         WAIT_MAIN_GUI,
         WAIT_STORAGE_GUI,
-        PROCESS_STORAGE
+        PROCESS_STORAGE,
+        WAIT_CLOSE
     }
 
     private final SelectSetting server = new SelectSetting(
@@ -164,6 +166,11 @@ public class AutoSell extends ModuleStructure {
             "Как часто выполнять действие Анти-АФК"
     ).range(10, 120).setValue(25).visible(antiAfk::isValue);
 
+    private final BooleanSetting humanBreaks = new BooleanSetting(
+            "Человеческие паузы",
+            "Случайные перерывы каждые несколько минут и плавный разброс интервалов (защита от бана на ФТ)"
+    ).setValue(true);
+
     private final BooleanSetting autoDisable = new BooleanSetting(
             "Выключать если пусто",
             "Отключает AutoSell, когда подходящие предметы закончились"
@@ -197,16 +204,21 @@ public class AutoSell extends ModuleStructure {
     private long stateEnteredMs;
     private long currentSellJitter;
     private long currentGuiJitter;
+    private long nextRelistWaitMs;
+    private long nextAfkWaitMs;
+    private long nextBreakAtMs;
     private long pauseSellUntilMs;
-    private int afkStep;
     private int sneakTicks;
     private int postSwapWaitTicks;
+    private int invSwapStage;
+    private int invSwapSourceSlot = -1;
+    private int invSwapHotbarSlot = -1;
     private int relistClicksLeft;
 
     public AutoSell() {
         sellGroup.settings(sellMode, itemSelection, includeArmor, price, customSellCmd, sellDelayMs, fullAhPauseSec);
         relistGroup.settings(autoRelist, relistMode, relistIntervalSec, relistOnEmpty, customAhCmd, customStorageKeywords, guiClickDelayMs);
-        safetyGroup.settings(humanTyping, typeSpeed, jitterMs, antiAfk, antiAfkInterval, autoDisable);
+        safetyGroup.settings(humanTyping, typeSpeed, jitterMs, humanBreaks, antiAfk, antiAfkInterval, autoDisable);
         settings(server, sellGroup, relistGroup, safetyGroup);
     }
 
@@ -223,7 +235,11 @@ public class AutoSell extends ModuleStructure {
         pauseSellUntilMs = 0L;
         sneakTicks = 0;
         postSwapWaitTicks = 0;
+        invSwapStage = 0;
+        invSwapSourceSlot = -1;
+        invSwapHotbarSlot = -1;
         relistClicksLeft = 0;
+        scheduleNextBreak();
         rollJitter();
     }
 
@@ -235,22 +251,35 @@ public class AutoSell extends ModuleStructure {
         if (mc.options != null && sneakTicks > 0) {
             mc.options.sneakKey.setPressed(false);
         }
+        if (mc.currentScreen instanceof InventoryScreen && invSwapStage > 0) {
+            mc.setScreen(null);
+        }
         sneakTicks = 0;
         postSwapWaitTicks = 0;
+        invSwapStage = 0;
     }
 
     @EventHandler
     public void onChat(ChatReceivedEvent event) {
         if (!isState() || event.getMessage() == null) return;
         String msg = event.getMessage().toLowerCase(Locale.ROOT);
-        if (msg.contains("максимум") || msg.contains("лимит") || msg.contains("переполнен")
+        if (msg.contains("капча") || msg.contains("captcha") || msg.contains("проверк")
+                || msg.contains("вы не бот") || msg.contains("подтвердите")) {
+            pauseSellUntilMs = System.currentTimeMillis() + 60_000L;
+            typer.cancel();
+            relistState = RelistState.IDLE;
+            NotificationCenter.get().info("AutoSell: обнаружена проверка/капча, пауза 60с!", 5000L);
+        } else if (msg.contains("максимум") || msg.contains("лимит") || msg.contains("переполнен")
                 || msg.contains("не более") || msg.contains("слот") || msg.contains("limit") || msg.contains("too many")) {
-            pauseSellUntilMs = System.currentTimeMillis() + (long) (fullAhPauseSec.getValue() * 1000L);
-            NotificationCenter.get().info("AutoSell: АХ полон, жду освобождения слота (" + (int) fullAhPauseSec.getValue() + "с)", 2500L);
+            long basePause = (long) (fullAhPauseSec.getValue() * 1000L);
+            long jitter = (long) (basePause * (0.8 + random.nextDouble() * 0.45));
+            pauseSellUntilMs = System.currentTimeMillis() + jitter;
+            NotificationCenter.get().info("AutoSell: АХ полон, жду освобождения слота (" + (jitter / 1000L) + "с)", 2500L);
         } else if (msg.contains("купил") || msg.contains("продан") || msg.contains("приобрёл")) {
             pauseSellUntilMs = 0L;
         } else if (msg.contains("слишком часто") || msg.contains("подождите") || msg.contains("cooldown")) {
-            pauseSellUntilMs = Math.max(pauseSellUntilMs, System.currentTimeMillis() + 3000L);
+            pauseSellUntilMs = Math.max(pauseSellUntilMs, System.currentTimeMillis() + 6000L + random.nextInt(4000));
+            rollJitter();
         } else if (msg.contains("истек") || msg.contains("не куплено") || msg.contains("возвращен") || msg.contains("хранилищ")) {
             relistPending = true;
         } else if (msg.contains("нажать на предмет") || msg.contains("для входа на аукцион")) {
@@ -278,18 +307,30 @@ public class AutoSell extends ModuleStructure {
             return;
         }
 
+        if (handleInvSwap()) {
+            return;
+        }
+
         tickAntiAfk();
 
         if (mc.currentScreen != null) {
             return;
         }
 
-        if (System.currentTimeMillis() < pauseSellUntilMs) {
+        long now = System.currentTimeMillis();
+        if (now < pauseSellUntilMs) {
+            return;
+        }
+
+        if (humanBreaks.isValue() && now >= nextBreakAtMs) {
+            long breakMs = 15_000L + random.nextInt(23_000);
+            pauseSellUntilMs = now + breakMs;
+            scheduleNextBreak();
             return;
         }
 
         if (autoRelist.isValue() && countFreeInvSlots() >= 2
-                && (relistPending || relistTimer.finished((long) (relistIntervalSec.getValue() * 1000L)))) {
+                && (relistPending || relistTimer.finished(nextRelistWaitMs))) {
             startRelist();
             return;
         }
@@ -313,7 +354,7 @@ public class AutoSell extends ModuleStructure {
 
         int targetSlot = findNextSellSlot();
         if (targetSlot < 0) {
-            if (autoRelist.isValue() && relistOnEmpty.isValue() && relistTimer.finished((long) (relistIntervalSec.getValue() * 1000L))) {
+            if (autoRelist.isValue() && relistOnEmpty.isValue() && relistTimer.finished(nextRelistWaitMs)) {
                 startRelist();
                 return;
             }
@@ -332,15 +373,11 @@ public class AutoSell extends ModuleStructure {
 
         if (targetSlot >= 9) {
             if (mc.interactionManager == null) return;
-            int screenSlot = toPlayerScreenSlot(targetSlot);
-            mc.interactionManager.clickSlot(
-                    mc.player.playerScreenHandler.syncId,
-                    screenSlot,
-                    hotbarSlot,
-                    SlotActionType.SWAP,
-                    mc.player
-            );
-            postSwapWaitTicks = 8 + random.nextInt(9);
+            invSwapSourceSlot = targetSlot;
+            invSwapHotbarSlot = hotbarSlot;
+            invSwapStage = 1;
+            postSwapWaitTicks = 5 + random.nextInt(5);
+            mc.setScreen(new InventoryScreen(mc.player));
             return;
         }
 
@@ -373,9 +410,71 @@ public class AutoSell extends ModuleStructure {
         }
     }
 
+    private boolean handleInvSwap() {
+        if (invSwapStage == 0) return false;
+        if (mc.player == null || mc.interactionManager == null) {
+            invSwapStage = 0;
+            return false;
+        }
+        if (postSwapWaitTicks > 0) {
+            postSwapWaitTicks--;
+            return true;
+        }
+        if (invSwapStage == 1) {
+            if (!(mc.currentScreen instanceof InventoryScreen)) {
+                invSwapStage = 0;
+                return false;
+            }
+            int screenSlot = toPlayerScreenSlot(invSwapSourceSlot);
+            mc.interactionManager.clickSlot(
+                    mc.player.playerScreenHandler.syncId,
+                    screenSlot,
+                    invSwapHotbarSlot,
+                    SlotActionType.SWAP,
+                    mc.player
+            );
+            invSwapStage = 2;
+            postSwapWaitTicks = 4 + random.nextInt(5);
+            return true;
+        }
+        if (invSwapStage == 2) {
+            if (mc.currentScreen instanceof InventoryScreen) {
+                mc.setScreen(null);
+            }
+            invSwapStage = 0;
+            postSwapWaitTicks = 6 + random.nextInt(7);
+            return true;
+        }
+        invSwapStage = 0;
+        return false;
+    }
+
+    private void scheduleNextBreak() {
+        nextBreakAtMs = System.currentTimeMillis() + (300_000L + random.nextInt(360_000));
+    }
+
     private boolean handleRelistState() {
         if (relistState == RelistState.IDLE) return false;
         long now = System.currentTimeMillis();
+        if (relistState == RelistState.WAIT_CLOSE) {
+            if (guiTimer.finished(320L + random.nextInt(380)) || now - stateEnteredMs > 1200L) {
+                if (mc.player != null && mc.currentScreen instanceof GenericContainerScreen) {
+                    mc.player.closeHandledScreen();
+                }
+                relistState = RelistState.IDLE;
+                relistTimer.reset();
+                rollJitter();
+                if (collectedInRelist > 0) {
+                    NotificationCenter.get().info("AutoSell: забрано из хранилища (" + collectedInRelist + "), выставляю", 2000L);
+                } else {
+                    nextRelistWaitMs = (long) (nextRelistWaitMs * 1.5);
+                }
+                collectedInRelist = 0;
+                sellTimer.reset();
+                return false;
+            }
+            return true;
+        }
         if (now - stateEnteredMs > 8000L) {
             if (mc.currentScreen instanceof GenericContainerScreen && mc.player != null) {
                 mc.player.closeHandledScreen();
@@ -400,6 +499,12 @@ public class AutoSell extends ModuleStructure {
         }
 
         String title = screen.getTitle().getString().toLowerCase(Locale.ROOT);
+        if (title.contains("проверк") || title.contains("капча") || title.contains("captcha") || title.contains("бот")) {
+            pauseSellUntilMs = now + 60_000L;
+            relistState = RelistState.IDLE;
+            NotificationCenter.get().info("AutoSell: проверка в меню! Пауза 60с", 5000L);
+            return false;
+        }
         int storageBtnInBottom = findSlotByKeywords(handler, Math.max(0, containerSlots - 9), containerSlots, resolveStorageKeywords());
         boolean hasRefreshOrBack = findSlotByKeywords(handler, Math.max(0, containerSlots - 9), containerSlots,
                 new String[]{"обновить", "назад", "refresh", "back"}) >= 0;
@@ -460,14 +565,9 @@ public class AutoSell extends ModuleStructure {
     }
 
     private void finishRelistSoon() {
-        if (mc.player != null) mc.player.closeHandledScreen();
-        relistState = RelistState.IDLE;
-        relistTimer.reset();
-        if (collectedInRelist > 0) {
-            NotificationCenter.get().info("AutoSell: забрано из хранилища (" + collectedInRelist + "), выставляю", 2000L);
-        }
-        collectedInRelist = 0;
-        sellTimer.reset();
+        relistState = RelistState.WAIT_CLOSE;
+        stateEnteredMs = System.currentTimeMillis();
+        guiTimer.reset();
     }
 
     private int countFreeInvSlots() {
@@ -598,7 +698,11 @@ public class AutoSell extends ModuleStructure {
     private void rollJitter() {
         int j = (int) jitterMs.getValue();
         currentSellJitter = j > 0 ? random.nextInt(j + 1) : 0L;
-        currentGuiJitter = 120L + random.nextInt(280);
+        currentGuiJitter = 140L + random.nextInt(320);
+        long baseRelist = (long) (relistIntervalSec.getValue() * 1000L);
+        nextRelistWaitMs = Math.max(10_000L, (long) (baseRelist * (0.78 + random.nextDouble() * 0.48)));
+        long baseAfk = (long) (antiAfkInterval.getValue() * 1000.0f);
+        nextAfkWaitMs = Math.max(6_000L, (long) (baseAfk * (0.65 + random.nextDouble() * 0.70)));
     }
 
     private static int toPlayerScreenSlot(int invSlot) {
@@ -609,29 +713,31 @@ public class AutoSell extends ModuleStructure {
 
     private void tickAntiAfk() {
         if (!antiAfk.isValue() || mc.currentScreen != null || mc.player == null) return;
-        long intervalMs = (long) (antiAfkInterval.getValue() * 1000.0f);
-        if (!afkTimer.finished(intervalMs)) return;
+        if (!afkTimer.finished(nextAfkWaitMs)) return;
         afkTimer.reset();
+        long baseAfk = (long) (antiAfkInterval.getValue() * 1000.0f);
+        nextAfkWaitMs = Math.max(6_000L, (long) (baseAfk * (0.65 + random.nextDouble() * 0.70)));
 
-        int mode = afkStep++ % 3;
-        switch (mode) {
+        int action = random.nextInt(3);
+        switch (action) {
             case 0 -> {
-                float yawDelta = (random.nextBoolean() ? 1f : -1f) * (1.2f + random.nextFloat() * 2.0f);
-                float pitchDelta = (random.nextFloat() - 0.5f) * 1.4f;
+                float yawDelta = (random.nextBoolean() ? 1f : -1f) * (1.5f + random.nextFloat() * 4.0f);
+                float pitchDelta = (random.nextFloat() - 0.5f) * 2.2f;
                 mc.player.setYaw(mc.player.getYaw() + yawDelta);
                 mc.player.setPitch(Math.max(-89f, Math.min(89f, mc.player.getPitch() + pitchDelta)));
             }
             case 1 -> {
                 if (mc.options != null) {
                     mc.options.sneakKey.setPressed(true);
-                    sneakTicks = 4;
+                    sneakTicks = 3 + random.nextInt(5);
                 }
             }
             default -> {
-                if (mc.player.isOnGround()) {
+                if (mc.player.isOnGround() && random.nextInt(3) == 0) {
                     mc.player.jump();
                 } else {
-                    mc.player.setYaw(mc.player.getYaw() + (random.nextBoolean() ? 1.5f : -1.5f));
+                    float yawDelta = (random.nextBoolean() ? 1f : -1f) * (2.0f + random.nextFloat() * 5.0f);
+                    mc.player.setYaw(mc.player.getYaw() + yawDelta);
                 }
             }
         }
