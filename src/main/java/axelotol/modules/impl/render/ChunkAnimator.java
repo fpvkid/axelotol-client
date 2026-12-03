@@ -33,14 +33,11 @@ public class ChunkAnimator extends ModuleStructure {
             .range(8f, 128f).setValue(48f);
 
     private final Long2LongOpenHashMap seenSections = new Long2LongOpenHashMap();
-    private final Long2LongOpenHashMap lastBuildTimes = new Long2LongOpenHashMap();
-    private long activeSinceNs;
 
     public ChunkAnimator() {
         settings(mode, duration, distance);
         instance = this;
         seenSections.defaultReturnValue(-1L);
-        lastBuildTimes.defaultReturnValue(-1L);
     }
 
     public static ChunkAnimator getInstance() {
@@ -57,7 +54,6 @@ public class ChunkAnimator extends ModuleStructure {
     public void deactivate() {
         super.deactivate();
         seenSections.clear();
-        lastBuildTimes.clear();
     }
 
     @EventHandler
@@ -72,8 +68,6 @@ public class ChunkAnimator extends ModuleStructure {
 
     public void reset() {
         seenSections.clear();
-        lastBuildTimes.clear();
-        activeSinceNs = System.nanoTime();
     }
 
     public double[] computeOffset(int ox, int oy, int oz, long latestBuildTime,
@@ -84,19 +78,9 @@ public class ChunkAnimator extends ModuleStructure {
 
         double realCamZ = mc.player != null ? mc.player.getZ() : camZ;
         long firstSeen = seenSections.get(key);
-        long prevBuild = lastBuildTimes.get(key);
-
         if (firstSeen == -1L) {
             seenSections.put(key, now);
-            lastBuildTimes.put(key, latestBuildTime);
             firstSeen = now;
-        } else if (latestBuildTime > prevBuild) {
-            lastBuildTimes.put(key, latestBuildTime);
-            double distFromCam = Math.hypot((ox + 64.0) - camX, (oz + 64.0) - realCamZ);
-            if (distFromCam > 128.0) {
-                seenSections.put(key, now);
-                firstSeen = now;
-            }
         }
 
         double durNs = Math.max(0.05, duration.getValue()) * 1_000_000_000.0;
@@ -124,54 +108,5 @@ public class ChunkAnimator extends ModuleStructure {
             }
         }
         return new double[]{0.0, -dist, 0.0};
-    }
-
-    public Matrix4fc transformChunkMatrix(Matrix4fc base, long sectionPos, BlockPos origin,
-                                          double camX, double camY, double camZ) {
-        if (!isState()) return base;
-        long now = System.nanoTime();
-        // Пропускаем первые 250 мс после входа в мир/включения, чтобы стартовые чанки не дёргались
-        if (now - activeSinceNs < 250_000_000L) {
-            seenSections.putIfAbsent(sectionPos, now - (long) (duration.getValue() * 1_000_000_000L));
-            return base;
-        }
-
-        long firstSeen = seenSections.get(sectionPos);
-        if (firstSeen == -1L) {
-            seenSections.put(sectionPos, now);
-            firstSeen = now;
-        }
-
-        double durNs = Math.max(0.05, duration.getValue()) * 1_000_000_000.0;
-        double t = (now - firstSeen) / durNs;
-        if (t >= 1.0) {
-            return base;
-        }
-        t = Math.max(0.0, t);
-        // Expo-out easing
-        double ease = 1.0 - Math.pow(2.0, -10.0 * t);
-        float inv = (float) (1.0 - ease);
-        float dist = distance.getValue() * inv;
-
-        Matrix4f out = new Matrix4f(base);
-        String m = mode.getSelected();
-        if ("Сверху".equals(m)) {
-            out.translate(0f, dist, 0f);
-        } else if ("Горизонт".equals(m) || "От камеры".equals(m)) {
-            double cx = origin.getX() + 8.0 - camX;
-            double cz = origin.getZ() + 8.0 - camZ;
-            double len = Math.hypot(cx, cz);
-            if (len > 1e-3) {
-                float dx = (float) ((cx / len) * dist);
-                float dz = (float) ((cz / len) * dist);
-                float dy = "От камеры".equals(m) ? -dist * 0.45f : 0f;
-                out.translate(dx, dy, dz);
-            } else {
-                out.translate(0f, -dist, 0f);
-            }
-        } else {
-            out.translate(0f, -dist, 0f);
-        }
-        return out;
     }
 }
