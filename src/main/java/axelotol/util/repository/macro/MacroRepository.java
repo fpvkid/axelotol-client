@@ -127,19 +127,8 @@ public class MacroRepository {
                     }
                     String keyLabel = macro.key() >= 0 ? KeyHelper.getKeyName(macro.key()).toLowerCase() : "-";
                     NotificationCenter.get().info("Macros: \"" + macro.name() + "\" [" + keyLabel + "]", 2200L);
-                    if (macro.letterByLetter()) {
-                        typer.start(message, macro.speed(), null);
-                        return;
-                    }
-                    if (message.startsWith("/")) {
-                        String cmd = message.substring(1);
-                        if (cmd.length() > 256) {
-                            cmd = cmd.substring(0, 256);
-                        }
-                        mc.player.networkHandler.sendChatCommand(cmd);
-                    } else {
-                        mc.player.networkHandler.sendChatMessage(message);
-                    }
+                    String speed = macro.letterByLetter() ? macro.speed() : "Быстро";
+                    typer.start(message, speed, null);
                 });
     }
 }
